@@ -1,0 +1,142 @@
+import AppKit
+import ApplicationServices
+import SwitcherCore
+
+/// 窗口缓存 + MRU 顺序。
+///
+/// 线程模型：
+/// - `queue`（串行）持有全部可变状态，上面只做很快的操作，主线程可以 sync 读；
+/// - `workQueue` 做耗时的 AX 枚举，完成后再到 `queue` 上落盘；
+/// - AX 通知跑在 `axThread` 上，转交给 `queue`；
+/// - 对外回调一律回到主线程。
+final class WindowStore {
+    private let ownPID: pid_t
+    private let queue = DispatchQueue(label: "suoying.window-store", qos: .userInitiated)
+    private let workQueue = DispatchQueue(label: "suoying.enumerate", qos: .userInitiated)
+    let axThread: RunLoopThread
+    private let hub: AXObserverHub
+
+    // 以下只在 `queue` 上读写。
+    private var raw = EnumerationResult()
+    private var mru = MRUList<WindowIdentity>(capacity: 256)
+    private var refreshScheduled = false
+
+    init(ownPID: pid_t = ProcessInfo.processInfo.processIdentifier) {
+        self.ownPID = ownPID
+        let thread = RunLoopThread(name: "suoying.ax")
+        self.axThread = thread
+        self.hub = AXObserverHub(thread: thread)
+    }
+
+    /// 主线程调用一次。
+    func start() {
+        axThread.startAndWait()
+        hub.onEvent = { [weak self] event in self?.handle(event) }
+        observeWorkspace()
+        refresh(options: FilterOptions(ownPID: ownPID)) { _ in }
+    }
+
+    // MARK: - 查询
+
+    /// 用缓存立刻构建列表（呼出时用，不等 AX）。主线程调用。
+    func cachedList(options: FilterOptions) -> [WindowCandidate] {
+        let apps = WindowEnumerator.runningApps()
+        return queue.sync { build(apps: apps, options: options) }
+    }
+
+    /// 重新枚举，完成后在主线程回调。主线程调用。
+    func refresh(options: FilterOptions, completion: @escaping ([WindowCandidate]) -> Void) {
+        let apps = WindowEnumerator.runningApps()
+        workQueue.async { [self] in
+            let fresh = WindowEnumerator.enumerate(apps: apps, ownPID: ownPID)
+            let list: [WindowCandidate] = queue.sync {
+                raw = fresh
+                pruneMRU(alivePIDs: Set(apps.map(\.pid)))
+                return build(apps: apps, options: options)
+            }
+            syncObservers(pids: apps.filter { $0.isRegular && $0.pid != ownPID }.map(\.pid))
+            DispatchQueue.main.async { completion(list) }
+        }
+    }
+
+    func element(for identity: WindowIdentity) -> AXUIElement? {
+        queue.sync { raw.elements[identity] }
+    }
+
+    /// 我们自己聚焦了某扇窗口后立即记一笔，不必等 AX 通知。
+    func noteFocused(_ identity: WindowIdentity) {
+        queue.async { [self] in mru.touch(identity) }
+    }
+
+    // MARK: - 内部
+
+    private func build(apps: [AppDescriptor], options: FilterOptions) -> [WindowCandidate] {
+        WindowListBuilder.build(
+            probes: raw.probes, apps: apps, servers: raw.servers, options: options, mru: mru
+        )
+    }
+
+    private func pruneMRU(alivePIDs: Set<pid_t>) {
+        mru.retain(only: Set(mru.items.filter { alivePIDs.contains($0.pid) }))
+    }
+
+    private func syncObservers(pids: [pid_t]) {
+        let alive = Set(pids)
+        axThread.perform { [hub] in hub.sync(alive: alive) }
+    }
+
+    private func handle(_ event: AXObserverHub.Event) {
+        switch event {
+        case let .focusedWindowChanged(pid, window):
+            let identity = AXClient.identity(of: window, pid: pid)
+            queue.async { [self] in mru.touch(identity) }
+        case .windowsChanged:
+            scheduleBackgroundRefresh()
+        }
+    }
+
+    /// 合并 0.3 秒内的多次窗口变化，只刷新一次。
+    private func scheduleBackgroundRefresh() {
+        queue.async { [self] in
+            guard !refreshScheduled else { return }
+            refreshScheduled = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                guard let self else { return }
+                self.queue.async { self.refreshScheduled = false }
+                self.refresh(options: FilterOptions(ownPID: self.ownPID)) { _ in }
+            }
+        }
+    }
+
+    // MARK: - NSWorkspace
+
+    private func observeWorkspace() {
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            self?.recordFocusedWindow(of: app.processIdentifier)
+        }
+        let changes: [Notification.Name] = [
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification,
+            NSWorkspace.didHideApplicationNotification,
+            NSWorkspace.didUnhideApplicationNotification,
+            NSWorkspace.activeSpaceDidChangeNotification
+        ]
+        for name in changes {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.scheduleBackgroundRefresh()
+            }
+        }
+    }
+
+    private func recordFocusedWindow(of pid: pid_t) {
+        axThread.perform { [weak self] in
+            let app = AXClient.application(pid)
+            guard let window = AXClient.element(app, kAXFocusedWindowAttribute) else { return }
+            self?.handle(.focusedWindowChanged(pid: pid, window: window))
+        }
+    }
+}

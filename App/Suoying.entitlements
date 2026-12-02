@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  非沙盒 + Hardened Runtime，不申请任何运行时例外。
+  为什么不开沙盒：方案第 4.3 节结论是只走 Developer ID + 公证分发。沙盒 App 无法通过
+  辅助功能（AX）控制其他 App 的窗口，而这是切换器的核心；后续阶段（V1）还计划按需引入
+  私有 API（接管 ⌘Tab、SLPS 聚焦），同样与沙盒 / App Store 不兼容。
+  本 MVP 不使用 Apple Events、JIT、动态库注入，所以 Hardened Runtime 不需要例外条目。
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+</dict>
+</plist>

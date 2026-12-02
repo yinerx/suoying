@@ -1,0 +1,184 @@
+# 梭影（Suoying）构建与测试说明
+
+> **重要：这份代码是在 Linux 上写的，从未在 Mac 上编译或运行过。**
+> 第一次在 Mac 上 `xcodebuild` 时出现编译错误是可能的，请按报错修正。
+> 下面的命令按 Xcode 26 / XcodeGen 2.4x 的常规用法写成，同样没有在本机执行过。
+
+## 1. 环境要求
+
+| 项目 | 要求 |
+| --- | --- |
+| 系统 | macOS 26 或更新（你的 macOS 27 + MacBook Air M4 即可）。App 的最低系统是 macOS 26.0 |
+| Xcode | Xcode 26 或更新（需要 macOS 26 SDK；Swift 6.x 编译器，工程以 Swift 5 语言模式编译） |
+| XcodeGen | `brew install xcodegen` |
+| 可选 | Apple Developer 账号（用 Apple Development 证书做稳定签名；发布时需要 Developer ID Application 证书） |
+
+```bash
+xcode-select -p                 # 确认指向 Xcode 26+
+xcodebuild -version
+xcodegen --version
+```
+
+## 2. 生成工程并构建
+
+```bash
+cd /path/to/app                 # 本仓库根目录
+xcodegen generate               # 生成 Suoying.xcodeproj（已在 .gitignore 里，不入库）
+```
+
+### 方式 A：用你的开发团队签名（推荐）
+
+辅助功能 / 屏幕录制权限是按「代码签名身份」记的。用固定的 Apple Development 证书签名，重新编译后权限不会丢。
+
+```bash
+xcodebuild -project Suoying.xcodeproj -scheme Suoying -configuration Debug \
+  -derivedDataPath build DEVELOPMENT_TEAM=你的TeamID build
+open build/Build/Products/Debug/Suoying.app
+```
+
+也可以 `open Suoying.xcodeproj`，在 Signing & Capabilities 里选 Team，然后 ⌘R。
+
+### 方式 B：临时 ad-hoc 签名（不需要账号）
+
+```bash
+xcodebuild -project Suoying.xcodeproj -scheme Suoying -configuration Debug \
+  -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
+open build/Build/Products/Debug/Suoying.app
+```
+
+注意：ad-hoc 签名每次编译后签名都会变，系统可能认为是「另一个 App」，需要在系统设置里把旧条目删掉（`−` 按钮）再重新授权。
+
+App 是菜单栏 App（`LSUIElement`），启动后没有 Dock 图标，只在菜单栏出现一个叠放窗口的图标。
+
+## 3. 单元测试
+
+纯逻辑在 `SwitcherCore`（只依赖 Swift 标准库），两种跑法：
+
+```bash
+# A. SwiftPM（不需要 XcodeGen）
+swift test
+
+# B. Xcode 工程里的单测 bundle
+xcodebuild test -project Suoying.xcodeproj -scheme Suoying -destination 'platform=macOS'
+```
+
+覆盖内容：
+- `WindowFilterTests`：自身 App、非普通 App、非 AXWindow、subrole、零尺寸 / 过窄、无标题小窗（幽灵窗口）、layer ≠ 0、透明、隐藏应用（开关）、最小化（开关）、其他 Space（CG 不在屏幕上）、匹配不到 CG 时保留、同应用过滤、标题回退。
+- `WindowMatcherTests`：按 pid + 位置配对、容差、标题打破平局、一对一、没有标题仍可配对。
+- `WindowOrderingTests`：无 MRU 时按 z-order、MRU 优先、最小化排最后、稳定排序、MRU 容量 / 去重 / 清理、配对→过滤→排序整条链路。
+- `SelectionNavigatorTests`：初始选中、前后循环、空列表、单项、越界、列表刷新后保持选中；缩略图尺寸。
+- `SwitcherStateMachineTests`：快速点按不显示面板直接切换、热键晚到（⌥ 已松开）、延迟显示只触发一次、Esc 后松开不切换、Enter 确认、空列表、单项、空闲时事件无效、列表刷新时夹紧选中。
+
+> 在写代码的 Linux 机器上没有 Swift 工具链，**这些测试一次都没有运行过**。
+
+## 4. 权限（首次运行必做）
+
+首次启动会弹出「梭影 · 权限」引导窗口，也可以从菜单栏图标 → 「权限与引导…」打开。
+
+1. **辅助功能**（必需）：系统设置 → 隐私与安全性 → 辅助功能 → 打开「梭影 / Suoying」。
+   用途：读窗口列表、标题、最小化状态；把选中窗口提到最前；监听 ⌥ 的松开。
+2. **屏幕录制**（可选，但没有它就没有缩略图）：系统设置 → 隐私与安全性 → 屏幕与系统音频录制 → 打开「梭影」。
+   用途：仅用 ScreenCaptureKit 在本机生成缩略图。未授权时卡片显示应用图标。
+
+**重新启动的坑**：在系统设置里勾选后，`CGPreflightScreenCaptureAccess()` 在 App 重启前往往仍返回「未授权」，缩略图也出不来。请点引导窗口里的「重新启动梭影」，或退出后重新打开。辅助功能一般即时生效，但如果热键能呼出面板却列表为空，也重启一次。
+
+macOS 15 起，屏幕录制权限会周期性（约每月）再次弹窗确认；macOS 26/27 上的具体频率未核实。被拒绝时 App 只是退回图标，不会崩溃。
+
+调试时清空权限重新走引导：
+
+```bash
+tccutil reset Accessibility io.github.yinerx.suoying
+tccutil reset ScreenCapture io.github.yinerx.suoying
+```
+
+Info.plist 里写了 `NSScreenCaptureUsageDescription` / `NSAccessibilityUsageDescription` 说明文字，但这两个权限的系统弹窗是否会显示自定义文字**未核实**（多半不会）。真正向用户解释用途的是 App 自己的引导窗口。
+
+## 5. Developer ID 签名与公证（以后发布时做，本次未执行）
+
+本 App 不上 App Store（方案 4.3），走 Developer ID + 公证：
+
+- 非沙盒（`App/Suoying.entitlements` 里 `app-sandbox = false`）。理由：沙盒 App 无法用辅助功能控制其他 App 的窗口；后续 V1 计划的私有 API 也与沙盒不兼容。
+- 开启 Hardened Runtime（`ENABLE_HARDENED_RUNTIME = YES`，公证必需），不需要任何运行时例外。
+
+步骤：
+
+```bash
+# 0. 准备：钥匙串里有「Developer ID Application: 你的名字 (TEAMID)」证书；
+#    把 distribution/ExportOptions.plist 里的 YOUR_TEAM_ID 换成你的 Team ID。
+
+# 1. 归档
+xcodebuild -project Suoying.xcodeproj -scheme Suoying -configuration Release \
+  -archivePath build/Suoying.xcarchive DEVELOPMENT_TEAM=你的TeamID archive
+
+# 2. 以 Developer ID 导出
+xcodebuild -exportArchive -archivePath build/Suoying.xcarchive \
+  -exportOptionsPlist distribution/ExportOptions.plist -exportPath dist
+
+# 3. 检查签名、Hardened Runtime、entitlements
+codesign --verify --deep --strict --verbose=2 dist/Suoying.app
+codesign -dv --verbose=4 dist/Suoying.app 2>&1 | grep -E 'Authority|flags|TeamIdentifier'
+codesign -d --entitlements - dist/Suoying.app
+
+# 4. 打包并提交公证（App 专用密码或 API Key，先存一次凭据）
+xcrun notarytool store-credentials suoying-notary \
+  --apple-id 你的AppleID --team-id 你的TeamID --password App专用密码
+ditto -c -k --keepParent dist/Suoying.app dist/Suoying.zip
+xcrun notarytool submit dist/Suoying.zip --keychain-profile suoying-notary --wait
+
+# 5. 装订票据并验证
+xcrun stapler staple dist/Suoying.app
+spctl -a -vvv -t exec dist/Suoying.app
+```
+
+失败时用 `xcrun notarytool log <submission-id> --keychain-profile suoying-notary` 看原因。分发 DMG 的话，对 DMG 也要签名、公证、staple。自动更新（Sparkle）属于方案第 8 周，本 MVP 未接入。
+
+## 6. 手动测试清单（MVP）
+
+准备：开 3 个以上 App，其中一个 App 开 2 扇窗口；最小化 1 扇；隐藏 1 个 App（⌘H）；另建一个桌面（Space）放 1 扇窗口。
+
+**启动与权限**
+- [ ] 首次启动弹出引导窗口，两项都显示「未授权」。
+- [ ] 点「请求授权」→ 系统弹窗 / 系统设置；勾选后引导里辅助功能 1 秒内变「已授权」。
+- [ ] 授权屏幕录制后点「重新启动梭影」，App 重启，状态变「已授权」。
+- [ ] 无辅助功能权限时按 `⌥Tab`，弹出引导窗口而不是空面板。
+- [ ] 菜单栏图标出现；菜单项可用；「退出梭影」可退出。
+
+**呼出与列表**
+- [ ] 按住 `⌥` 按一下 `Tab`：约 0.1 秒后出现面板，位于鼠标所在屏幕中央，前台 App 没有失去激活状态（标题栏不变灰）。
+- [ ] 列表只有当前桌面的窗口；另一个桌面上的那扇窗口**不出现**。
+- [ ] 最小化的窗口出现在末尾，带「已收起」字样、颜色较淡；菜单关掉「包含已最小化的窗口」后不再出现。
+- [ ] 隐藏的 App 默认不出现；菜单打开「包含已隐藏应用的窗口」后出现。
+- [ ] 梭影自己的窗口（引导窗口）不出现；菜单栏、Dock、桌面、浮动小面板等不出现。
+- [ ] 有屏幕录制权限时显示缩略图（左下角叠应用图标）；没权限时显示应用图标。
+- [ ] 第一项是当前窗口，初始选中第二项。
+
+**导航与确认**
+- [ ] 按住 `⌥` 连按 `Tab`：选中项右移，到末尾后回到第一项；选中项在可见区域内（窗口很多时自动滚动）。
+- [ ] `⌥⇧Tab`、`⌥←`：左移，到头后跳到末尾。`⌥→`：右移。
+- [ ] 会话中按方向键，前台 App 的光标**不**移动（按键被吞掉）。
+- [ ] 松开 `⌥`：面板消失，选中窗口到最前并获得键盘焦点（直接打字能输入进去）。
+- [ ] 选中最小化窗口后松开：窗口还原并聚焦。
+- [ ] 选中已隐藏 App 的窗口（开关打开时）：App 取消隐藏并聚焦该窗口。
+- [ ] `⌥Esc`：面板消失，焦点不变；之后松开 `⌥` 不会切换。
+- [ ] `⌥↩`：立即确认。
+- [ ] 快速点按 `⌥Tab`（不到 0.1 秒就松开）：不闪面板，直接切到上一个窗口；再点一次切回来（MRU）。
+- [ ] 同一 App 两扇窗口之间切换：用 `⌥Tab` 能精确到窗口，而不是只激活 App。
+- [ ] `` ⌥` ``：只列前台 App 的窗口；菜单关掉该开关后 `` ⌥` `` 恢复为输入重音符（美式键盘上它是死键）。
+
+**鲁棒性**
+- [ ] 面板显示时新开 / 关闭一扇窗口，列表刷新且选中项不乱跳。
+- [ ] 某个 App 无响应（转圈）时呼出：面板仍能出现（AX 超时 0.25 秒）。
+- [ ] 全屏 App 的桌面里呼出：面板出现在全屏 App 之上。
+- [ ] 外接显示器：面板出现在鼠标所在屏。
+- [ ] 连开 50 扇窗口，反复呼出 200 次，在「活动监视器」里看梭影和 WindowServer 的内存是否稳定（方案 2.3 的压测）。
+- [ ] 系统 `⌘Tab` 行为完全不受影响。
+
+## 7. 已知局限（MVP 刻意不做，或公开 API 做不到）
+
+- **聚焦可靠性**：只用 AX `kAXRaiseAction` + `NSRunningApplication.activate`。macOS 14 起 `activate` 只是「建议」，偶发「窗口提起来了但键盘焦点没过去」。App 会读回 `kAXFocusedWindowAttribute` 验证并重试一次。根治要用私有 SLPS（方案 V1）。
+- **窗口身份**：没有用私有的 `_AXUIElementGetWindow`，改为按「同 pid + 位置尺寸」把 AX 窗口和 CGWindowList 对上，以拿到 CGWindowID（截图）、layer、是否在当前 Space。两扇窗口完全重叠且标题相同时可能配错缩略图；窗口在枚举瞬间移动也可能暂时配不上（此时显示图标，不判定 Space）。
+- **只限当前 Space**：其他 Space、其他全屏 Space 的窗口需要私有 API，放后期。
+- 原生标签页窗口只出现当前标签（与方案坑 7 一致）。
+- Stage Manager 未测试，建议先关闭。
+- 设置窗口、自定义快捷键、粘性模式、纵向搜索 / 拼音、鼠标点选、窗口动作、多屏出现位置选项、排除规则：V1。
+- **Dock 悬停预览：整体延后**（方案路线图第 6–7 周，不在 MVP 内）。

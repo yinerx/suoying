@@ -1,0 +1,4 @@
+/* English fallback for Info.plist strings */
+"CFBundleDisplayName" = "Suoying";
+"NSScreenCaptureUsageDescription" = "Suoying captures window thumbnails locally for the switcher preview. Nothing is saved or uploaded.";
+"NSAccessibilityUsageDescription" = "Suoying needs Accessibility access to list windows and bring the one you pick to the front.";

@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "梭影";
+"NSScreenCaptureUsageDescription" = "梭影仅在本机截取窗口缩略图用于切换器预览，画面不会保存或上传。";
+"NSAccessibilityUsageDescription" = "梭影需要辅助功能权限来读取窗口列表，并把你选中的窗口切到最前。";

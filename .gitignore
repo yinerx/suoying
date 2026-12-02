@@ -1,0 +1,15 @@
+# XcodeGen 生成物（由 project.yml 重新生成）
+*.xcodeproj/
+# Xcode / SwiftPM
+build/
+DerivedData/
+.build/
+.swiftpm/
+*.xcarchive
+xcuserdata/
+# macOS
+.DS_Store
+# 分发产物
+dist/
+*.zip
+*.dmg

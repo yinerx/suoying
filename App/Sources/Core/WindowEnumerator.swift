@@ -1,0 +1,92 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import SwitcherCore
+
+/// 一次枚举的原始结果：值类型的快照 + 身份到 AXUIElement 的映射（聚焦时要用）。
+struct EnumerationResult {
+    var apps: [AppDescriptor] = []
+    var probes: [AXWindowProbe] = []
+    var servers: [ServerWindow] = []
+    var elements: [WindowIdentity: AXUIElement] = [:]
+}
+
+/// 枚举当前 Space 的窗口。全部公开 API：
+/// - NSWorkspace / NSRunningApplication：应用信息；
+/// - AX `kAXWindowsAttribute`：窗口（默认只返回当前 Space + 最小化的窗口）；
+/// - `CGWindowListCopyWindowInfo`：CGWindowID、layer、是否在屏幕上、z-order。
+enum WindowEnumerator {
+    /// 必须在主线程调用：NSRunningApplication 的属性只在主 RunLoop 上更新。
+    static func runningApps() -> [AppDescriptor] {
+        NSWorkspace.shared.runningApplications.map(descriptor)
+    }
+
+    static func descriptor(_ app: NSRunningApplication) -> AppDescriptor {
+        AppDescriptor(
+            pid: app.processIdentifier,
+            name: app.localizedName ?? app.bundleIdentifier ?? "?",
+            bundleID: app.bundleIdentifier,
+            isRegular: app.activationPolicy == .regular,
+            isHidden: app.isHidden
+        )
+    }
+
+    /// 后台线程调用。对每个普通 app 并发读 AX，单个 app 卡住最多拖 `AXClient.messagingTimeout`。
+    static func enumerate(apps: [AppDescriptor], ownPID: pid_t) -> EnumerationResult {
+        let targets = apps.filter { $0.isRegular && $0.pid != ownPID }
+        var perApp = [[(AXWindowProbe, AXUIElement)]](repeating: [], count: targets.count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: targets.count) { index in
+            let windows = axWindows(pid: targets[index].pid)
+            lock.lock()
+            perApp[index] = windows
+            lock.unlock()
+        }
+        return assemble(apps: apps, perApp: perApp.flatMap { $0 })
+    }
+
+    private static func assemble(
+        apps: [AppDescriptor], perApp: [(AXWindowProbe, AXUIElement)]
+    ) -> EnumerationResult {
+        var result = EnumerationResult(apps: apps, servers: serverWindows())
+        for (probe, element) in perApp {
+            result.probes.append(probe)
+            result.elements[probe.identity] = element
+        }
+        return result
+    }
+
+    static func axWindows(pid: pid_t) -> [(AXWindowProbe, AXUIElement)] {
+        let app = AXClient.application(pid)
+        return AXClient.elements(app, kAXWindowsAttribute).map { window in
+            AXUIElementSetMessagingTimeout(window, AXClient.messagingTimeout)
+            return (AXClient.probe(of: window, pid: pid), window)
+        }
+    }
+
+    /// 顺序即 z-order（前到后）。不需要屏幕录制权限，只是没权限时没有标题。
+    static func serverWindows() -> [ServerWindow] {
+        let options: CGWindowListOption = [.optionAll, .excludeDesktopElements]
+        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        return list.enumerated().compactMap { serverWindow(from: $1, zIndex: $0) }
+    }
+
+    static func serverWindow(from info: [String: Any], zIndex: Int) -> ServerWindow? {
+        guard let number = info[kCGWindowNumber as String] as? UInt32,
+              let pid = info[kCGWindowOwnerPID as String] as? Int32,
+              let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+              let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else { return nil }
+        return ServerWindow(
+            windowID: number,
+            pid: pid,
+            layer: info[kCGWindowLayer as String] as? Int ?? 0,
+            bounds: WinRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height),
+            isOnScreen: info[kCGWindowIsOnscreen as String] as? Bool ?? false,
+            alpha: info[kCGWindowAlpha as String] as? Double ?? 1,
+            title: info[kCGWindowName as String] as? String,
+            zIndex: zIndex
+        )
+    }
+}

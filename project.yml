@@ -1,0 +1,84 @@
+# XcodeGen 工程描述。生成：xcodegen generate  →  Suoying.xcodeproj
+name: Suoying
+options:
+  bundleIdPrefix: io.github.yinerx
+  deploymentTarget:
+    macOS: "26.0"
+  developmentLanguage: zh-Hans
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    DEVELOPMENT_TEAM: ""   # 填你自己的 Team ID（Developer ID 签名用）
+
+targets:
+  # 纯逻辑模块：只依赖 Swift 标准库，可单测，也可用 SwiftPM（Package.swift）单独跑。
+  SwitcherCore:
+    type: framework
+    platform: macOS
+    sources:
+      - Sources/SwitcherCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.yinerx.suoying.SwitcherCore
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+        CODE_SIGN_STYLE: Automatic
+
+  SwitcherCoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests/SwitcherCoreTests
+    dependencies:
+      - target: SwitcherCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.yinerx.suoying.SwitcherCoreTests
+        GENERATE_INFOPLIST_FILE: YES
+
+  Suoying:
+    type: application
+    platform: macOS
+    sources:
+      - App/Sources
+      - App/Resources
+    dependencies:
+      - target: SwitcherCore
+        embed: true
+      - sdk: ScreenCaptureKit.framework
+      - sdk: Carbon.framework
+    settings:
+      base:
+        PRODUCT_NAME: Suoying
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.yinerx.suoying
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/Suoying.entitlements
+        # 公证要求开启 Hardened Runtime；本 App 不需要任何运行时例外。
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        COMBINE_HIDPI_IMAGES: YES
+        # Developer ID 签名在导出归档时完成（distribution/ExportOptions.plist，见 BUILD.md），
+        # 这里不写死证书，没有证书的机器也能编 Debug / Release。
+
+schemes:
+  Suoying:
+    build:
+      targets:
+        Suoying: all
+        SwitcherCoreTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - SwitcherCoreTests
+    archive:
+      config: Release

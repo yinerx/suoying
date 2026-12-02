@@ -1,0 +1,26 @@
+/* English */
+"app.name" = "Suoying";
+"menu.permissions" = "Permissions & Setup…";
+"menu.includeMinimized" = "Include Minimized Windows";
+"menu.includeHidden" = "Include Windows of Hidden Apps";
+"menu.sameAppHotkey" = "Enable ⌥` to Cycle Windows of the Same App";
+"menu.hotkeyHint" = "Hold ⌥ and press Tab to open";
+"menu.quit" = "Quit Suoying";
+"menu.hotkeyFailed" = "⚠︎ Could not register hotkey (maybe taken by another app)";
+"switcher.empty" = "No windows to switch to on this desktop";
+"switcher.hint" = "Release ⌥ to go · Tab / ← → to pick · Esc to cancel";
+"switcher.minimized" = "Minimized";
+"onboarding.windowTitle" = "Suoying · Permissions";
+"onboarding.title" = "Welcome to Suoying";
+"onboarding.subtitle" = "Suoying needs two system permissions to list, preview and switch to windows of other apps.";
+"perm.ax.title" = "Accessibility";
+"perm.ax.detail" = "Used to read the window list and titles, and to bring the chosen window to the front. The switcher cannot work without it.";
+"perm.screen.title" = "Screen Recording";
+"perm.screen.detail" = "Only used to render window thumbnails on this Mac. Nothing is saved or uploaded. Without it, app icons are shown instead.";
+"perm.granted" = "Granted";
+"perm.missing" = "Not granted";
+"perm.request" = "Request Access";
+"perm.openSettings" = "Open System Settings";
+"onboarding.relaunchHint" = "If the status does not update after you enable it in System Settings, or thumbnails stay empty, relaunch Suoying.";
+"onboarding.relaunch" = "Relaunch Suoying";
+"onboarding.done" = "Done";

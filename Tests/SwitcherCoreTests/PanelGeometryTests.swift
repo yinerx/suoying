@@ -14,7 +14,11 @@ final class PanelGeometryTests: XCTestCase {
 
     func testCardsFitWithoutClamping() {
         let size = PanelGeometry.windowSize(itemCount: 3, availableWidth: 1500, metrics: metrics)
-        let content = 3 * 220.0 + 2 * 14 + 2 * 22
+        // Split so the CI compiler can type-check in reasonable time.
+        let cards = 3 * 220.0
+        let spacing = 2 * 14.0
+        let padding = 2 * 22.0
+        let content = cards + spacing + padding
         XCTAssertEqual(size, PanelGeometry.Size(width: content + 48, height: 208 + 94 + 48))
     }
 

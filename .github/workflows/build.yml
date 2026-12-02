@@ -1,0 +1,81 @@
+name: Build
+
+# 未签名（ad-hoc）构建。正式分发需要 Developer ID 签名 + 公证，见 BUILD.md。
+on:
+  push:
+    branches: [main]
+    tags: ["[0-9]*", "v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          # 优先用 Xcode 26.6；镜像里没有就退回默认 Xcode。部署目标是 macOS 26.0。
+          for v in 26.6 26.5 26.4.1; do
+            if [ -d "/Applications/Xcode_$v.app" ]; then
+              sudo xcode-select -s "/Applications/Xcode_$v.app/Contents/Developer"
+              break
+            fi
+          done
+          xcode-select -p
+          xcodebuild -version
+          xcrun --show-sdk-version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: swift test (SwitcherCore)
+        run: swift test
+
+      - name: xcodebuild test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project Suoying.xcodeproj -scheme Suoying -destination 'platform=macOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            | tail -n 60
+
+      - name: Build Release (ad-hoc signed)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Suoying.xcodeproj -scheme Suoying -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            | tail -n 40
+
+      - name: Package Suoying.app
+        id: pkg
+        run: |
+          APP="build/Build/Products/Release/Suoying.app"
+          test -d "$APP"
+          plutil -p "$APP/Contents/Info.plist" | grep -E 'CFBundleShortVersionString|CFBundleVersion|LSMinimumSystemVersion' || true
+          codesign -dv "$APP" 2>&1 | head -5 || true
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$APP" dist/Suoying.zip
+          shasum -a 256 dist/Suoying.zip | tee dist/Suoying.zip.sha256
+          NAME="Suoying-${GITHUB_REF_NAME//\//-}-unsigned"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pkg.outputs.name }}
+          path: |
+            dist/Suoying.zip
+            dist/Suoying.zip.sha256
+          if-no-files-found: error
+          retention-days: 30

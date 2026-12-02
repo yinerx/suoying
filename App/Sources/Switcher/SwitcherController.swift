@@ -94,7 +94,7 @@ final class SwitcherController {
     private func perform(_ effect: SwitcherEffect) {
         switch effect {
         case .scheduleReveal: scheduleReveal()
-        case .showPanel: panel.present(itemCount: model.items.count)
+        case .showPanel: showPanel()
         case let .select(index): model.select(index)
         case .dismiss: endSession()
         case let .commit(index): commit(index)
@@ -120,7 +120,18 @@ final class SwitcherController {
         modifiers.stop()
         sessionHotkeys.forEach(hotkeys.unregister)
         sessionHotkeys = []
-        panel.dismiss()
+        model.setPresented(false)
+        panel.dismiss(after: SwitcherPanel.dismissDelay)
+    }
+
+    /// 先把透明窗口摆上来，下一轮 run loop 再让内容（玻璃）出现，走 materialize 过渡。
+    private func showPanel() {
+        panel.present(itemCount: model.items.count)
+        DispatchQueue.main.async { [weak self] in
+            // 这期间会话可能已经结束（松开 ⌥），那就不再显示。
+            guard let self, self.state.phase == .visible else { return }
+            self.model.setPresented(true)
+        }
     }
 
     private func scheduleReveal() {

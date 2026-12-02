@@ -1,11 +1,24 @@
 import AppKit
 import SwiftUI
+import SwitcherCore
 
-/// 非激活浮动面板（方案 2.7）：不抢前台 App 的激活状态，也不成为 key window，
-/// 键盘输入全部由 Carbon 热键处理。出现在鼠标所在的屏幕中央。
+/// 非激活浮动面板（方案 2.7）：不抢前台 App 的激活状态，键盘操作全部由 Carbon 热键处理。
+/// 出现在鼠标所在的屏幕中央。窗口本身完全透明，四周留透明边（见 PanelGeometry）。
 @MainActor
 final class SwitcherPanel: NSPanel {
+    // MARK: key 窗口策略（集中在这一处，便于回退）
+    //
+    // 玻璃在非 key 窗口里会呈现非激活外观（更灰、更平），所以让面板成为 key 窗口。
+    // `.nonactivatingPanel` 保证成为 key 时不激活本 App；松开 ⌥ 仍由 ModifierWatcher
+    // 的本地监听 + 轮询检测。
+    // 回退：把下面改成 false 即可——canBecomeKey、present 里的 makeKey、keyDown 吞键都只读它。
+    static let becomesKeyWindow = true
+
+    /// 收起前等玻璃 materialize 消失的时间，不短于 PanelMotion.presentationAnimation。
+    static let dismissDelay: TimeInterval = 0.18
+
     private let hosting: NSHostingView<SwitcherView>
+    private var pendingOrderOut: DispatchWorkItem?
 
     init(model: SwitcherViewModel) {
         let host = NSHostingView(rootView: SwitcherView(model: model))
@@ -29,25 +42,41 @@ final class SwitcherPanel: NSPanel {
         contentView = hosting
     }
 
-    override var canBecomeKey: Bool { false }
+    override var canBecomeKey: Bool { Self.becomesKeyWindow }
     override var canBecomeMain: Bool { false }
 
+    /// 面板是 key 时，会话中按下的其他键会落到这里；吞掉，免得系统提示音或把字符打进别处。
+    override func keyDown(with event: NSEvent) {
+        if !Self.becomesKeyWindow { super.keyDown(with: event) }
+    }
+
     func present(itemCount: Int) {
+        cancelPendingOrderOut()
         let screen = Self.screenUnderMouse()
         setFrame(Self.frame(itemCount: itemCount, on: screen.visibleFrame), display: true)
         orderFrontRegardless()
+        if Self.becomesKeyWindow && !isKeyWindow { makeKey() }
     }
 
-    func dismiss() {
-        orderOut(nil)
+    /// 内容先在 SwiftUI 里做消失动画，`delay` 之后再收起窗口。期间再次 present 会取消收起。
+    func dismiss(after delay: TimeInterval) {
+        cancelPendingOrderOut()
+        let work = DispatchWorkItem { [weak self] in self?.orderOut(nil) }
+        pendingOrderOut = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func cancelPendingOrderOut() {
+        pendingOrderOut?.cancel()
+        pendingOrderOut = nil
     }
 
     static func frame(itemCount: Int, on visible: NSRect) -> NSRect {
-        let cards = CGFloat(max(itemCount, 1))
-        let stripWidth = cards * SwitcherMetrics.cardWidth + (cards - 1) * SwitcherMetrics.spacing
-        let wanted = itemCount == 0 ? 380 : stripWidth + SwitcherMetrics.panelPadding * 2
-        let width = min(wanted, visible.width - 80)
-        let height = itemCount == 0 ? 160 : SwitcherMetrics.cardHeight + SwitcherMetrics.chromeHeight
+        let size = PanelGeometry.windowSize(
+            itemCount: itemCount, availableWidth: Double(visible.width), metrics: SwitcherMetrics.geometry
+        )
+        let width = CGFloat(size.width)
+        let height = CGFloat(size.height)
         return NSRect(
             x: visible.midX - width / 2,
             y: visible.midY - height / 2,

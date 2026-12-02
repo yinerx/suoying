@@ -18,10 +18,14 @@ final class SwitcherViewModel: ObservableObject {
     @Published private(set) var selection: Int?
     @Published private(set) var thumbnails: [UInt32: NSImage] = [:]
     @Published private(set) var panelStyle = PanelStyle.defaultStyle
-    /// 从 NSWorkspace 读的无障碍设置。面板是非激活 NSPanel，SwiftUI 环境值之外再兜一层，
+    /// 从 NSWorkspace 读的无障碍设置。SwiftUI 环境值之外再兜一层，
     /// 两边任一为真就算开启（见 SwitcherView.appearance）。
     @Published private(set) var reduceTransparency = false
     @Published private(set) var increaseContrast = false
+    @Published private(set) var reduceMotion = false
+    /// 面板内容是否在场。窗口先 orderFront 再置 true，玻璃才有 materialize 出现的过程；
+    /// 收起时先置 false，等消失动画结束再 orderOut（见 SwitcherPanel.dismiss(after:)）。
+    @Published private(set) var isPresented = false
 
     private var iconCache: [pid_t: NSImage] = [:]
 
@@ -31,6 +35,11 @@ final class SwitcherViewModel: ObservableObject {
 
     func select(_ index: Int?) {
         selection = index
+    }
+
+    func setPresented(_ presented: Bool) {
+        guard isPresented != presented else { return }
+        isPresented = presented
     }
 
     func setThumbnail(_ image: NSImage, for windowID: UInt32) {
@@ -43,6 +52,7 @@ final class SwitcherViewModel: ObservableObject {
         panelStyle = Preferences.panelStyle
         reduceTransparency = workspace.accessibilityDisplayShouldReduceTransparency
         increaseContrast = workspace.accessibilityDisplayShouldIncreaseContrast
+        reduceMotion = workspace.accessibilityDisplayShouldReduceMotion
     }
 
     func clear() {

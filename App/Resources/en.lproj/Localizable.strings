@@ -5,6 +5,9 @@
 "menu.includeHidden" = "Include Windows of Hidden Apps";
 "menu.sameAppHotkey" = "Enable ⌥` to Cycle Windows of the Same App";
 "menu.hotkeyHint" = "Hold ⌥ and press Tab to open";
+"menu.panelStyle" = "Panel Style";
+"menu.panelStyle.glass" = "Liquid Glass";
+"menu.panelStyle.paper" = "Rice Paper";
 "menu.quit" = "Quit Suoying";
 "menu.hotkeyFailed" = "⚠︎ Could not register hotkey (maybe taken by another app)";
 "switcher.empty" = "No windows to switch to on this desktop";

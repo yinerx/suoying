@@ -5,6 +5,9 @@
 "menu.includeHidden" = "包含已隐藏应用的窗口";
 "menu.sameAppHotkey" = "启用 ⌥` 切换同一应用的窗口";
 "menu.hotkeyHint" = "按住 ⌥ 再按 Tab 呼出";
+"menu.panelStyle" = "面板风格";
+"menu.panelStyle.glass" = "液态玻璃";
+"menu.panelStyle.paper" = "宣纸";
 "menu.quit" = "退出梭影";
 "menu.hotkeyFailed" = "⚠︎ 快捷键注册失败（可能被其他应用占用）";
 "switcher.empty" = "当前桌面没有可切换的窗口";

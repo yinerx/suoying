@@ -19,7 +19,16 @@ enum Theme {
             : NSColor(red: 0.98, green: 0.96, blue: 0.91, alpha: 0.62)
     })
 
+    /// 液态玻璃上的一层极淡纸色：浅色偏暖白，深色偏松烟墨。只压掉玻璃的冷感，不染成彩色。
+    static let glassTint = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(red: 0.10, green: 0.09, blue: 0.08, alpha: 0.22)
+            : NSColor(red: 0.98, green: 0.95, blue: 0.88, alpha: 0.18)
+    })
+
     static let hairline = Color.primary.opacity(0.12)
+    /// 「增强对比度」时用的描边。
+    static let strongHairline = Color.primary.opacity(0.45)
 
     static let panelCorner: CGFloat = 22
     static let thumbCorner: CGFloat = 10

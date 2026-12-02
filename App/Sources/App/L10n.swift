@@ -14,6 +14,9 @@ enum L10n {
     static var menuIncludeHidden: String { tr("menu.includeHidden", "包含已隐藏应用的窗口") }
     static var menuSameAppHotkey: String { tr("menu.sameAppHotkey", "启用 ⌥` 切换同一应用的窗口") }
     static var menuHotkeyHint: String { tr("menu.hotkeyHint", "按住 ⌥ 再按 Tab 呼出") }
+    static var menuPanelStyle: String { tr("menu.panelStyle", "面板风格") }
+    static var menuPanelStyleGlass: String { tr("menu.panelStyle.glass", "液态玻璃") }
+    static var menuPanelStylePaper: String { tr("menu.panelStyle.paper", "宣纸") }
     static var menuQuit: String { tr("menu.quit", "退出梭影") }
     static var menuHotkeyFailed: String { tr("menu.hotkeyFailed", "⚠︎ 快捷键注册失败（可能被其他应用占用）") }
 

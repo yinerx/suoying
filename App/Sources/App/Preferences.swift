@@ -1,12 +1,14 @@
 import Foundation
+import SwitcherCore
 
-/// MVP 只有三个开关，放在菜单栏里，存 UserDefaults。
+/// MVP 只有几个开关，放在菜单栏里，存 UserDefaults。
 enum Preferences {
     private enum Key {
         static let includeMinimized = "includeMinimized"
         static let includeHiddenApps = "includeHiddenApps"
         static let sameAppHotkey = "sameAppHotkeyEnabled"
         static let onboardingShown = "onboardingShown"
+        static let panelStyle = "panelStyle"
     }
 
     private static var defaults: UserDefaults { .standard }
@@ -16,7 +18,8 @@ enum Preferences {
             Key.includeMinimized: true,
             Key.includeHiddenApps: false,
             Key.sameAppHotkey: true,
-            Key.onboardingShown: false
+            Key.onboardingShown: false,
+            Key.panelStyle: PanelStyle.defaultStyle.rawValue
         ])
     }
 
@@ -39,5 +42,11 @@ enum Preferences {
     static var onboardingShown: Bool {
         get { defaults.bool(forKey: Key.onboardingShown) }
         set { defaults.set(newValue, forKey: Key.onboardingShown) }
+    }
+
+    /// 切换面板风格：液态玻璃 / 宣纸。
+    static var panelStyle: PanelStyle {
+        get { PanelStyle(storedValue: defaults.string(forKey: Key.panelStyle)) }
+        set { defaults.set(newValue.rawValue, forKey: Key.panelStyle) }
     }
 }

@@ -10,6 +10,11 @@ macOS 菜单栏小工具：按 `⌥Tab` 呼出横向缩略图切换器，只列�
 - **名字**：梭影（Suoying）。「梭」是织布的梭子，在经线间来回穿行；「影」是窗口的影子（缩略图）。合起来是「在窗口之间来回穿梭」。英文界面用拼音 Suoying。上线前请自行做商标检索。
 - **图标**：宣纸色圆角方底上，三块错位叠放的墨色半透明窗格；一枚朱砂红织梭从左下斜穿到右上，梭身中间留一个穿线孔。占位图由 `tools/make_icon.py`（Pillow）程序化生成，可直接替换 `App/Resources/Assets.xcassets/AppIcon.appiconset` 里的 PNG。菜单栏图标暂用 SF Symbol `rectangle.on.rectangle.angled`。
 - **界面风格「宣纸与朱砂」**：面板是暖白（浅色模式）/ 松烟墨（深色模式）半透明纸面，22pt 连续圆角，细发丝描边；未选中的卡片略缩小、变淡，选中的卡片微微抬起，标题变朱砂红，下方出现一枚朱砂「印」条。整个界面只有朱砂红一个强调色。提示语用短句：「松开 ⌥ 前往 · Tab / ← → 挑选 · Esc 作罢」。
+- **面板风格（菜单栏 → 面板风格）**：
+  - **液态玻璃**（默认）：macOS 26 Liquid Glass（SwiftUI `glassEffect(.regular.tint(…), in:)`），只用作面板背景层，叠一层极淡的暖白 / 松烟墨纸色，不染蓝；缩略图、标题、朱砂印条都画在玻璃之上，不被折射。选中强调仍然只有朱砂。
+  - **宣纸**：MVP 原样式（`ultraThinMaterial` + 纸色叠层 + 投影）。
+  - 默认选液态玻璃：App 最低就是 macOS 26，面板与系统界面的材质一致；版式、交互完全不变，只换底子，不喜欢可在菜单里一键切回宣纸。切换后下次呼出面板生效。
+  - **无障碍**：系统开启「减少透明度」时，不论选哪种风格都改用不透明纸色背景；开启「增强对比度」时，面板与缩略图描边加粗加深，未选中卡片不再明显变淡，选中描边改为实色朱砂。两项设置同时读 SwiftUI 环境值和 `NSWorkspace`（每次呼出时读取），以免非激活面板拿不到环境值。
 
 ## 快捷键
 
@@ -36,6 +41,7 @@ Sources/SwitcherCore/    纯逻辑（只依赖 Swift 标准库）
   SelectionNavigator.swift 选中项移动 / 循环 / 列表刷新后保持选中
   SwitcherStateMachine.swift 按键状态机（纯函数）
   ThumbnailSizing.swift    缩略图像素尺寸
+  PanelAppearance.swift    面板风格偏好 + 减少透明度 / 增强对比度 → 渲染方式
 Tests/SwitcherCoreTests/ XCTest 单测
 App/
   Info.plist, Suoying.entitlements

@@ -1,4 +1,5 @@
 import AppKit
+import SwitcherCore
 
 /// 菜单栏图标与菜单。MVP 的全部设置都在这里，不做单独的设置窗口。
 @MainActor
@@ -31,10 +32,29 @@ final class StatusMenuController: NSObject {
         menu.addItem(toggle(L10n.menuIncludeHidden, #selector(toggleHidden(_:)), Preferences.includeHiddenApps))
         menu.addItem(toggle(L10n.menuSameAppHotkey, #selector(toggleSameApp(_:)), Preferences.sameAppHotkeyEnabled))
         menu.addItem(.separator())
+        menu.addItem(panelStyleItem())
+        menu.addItem(.separator())
         menu.addItem(action(L10n.menuPermissions, #selector(showPermissions)))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: L10n.menuQuit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         return menu
+    }
+
+    /// 「面板风格」子菜单：液态玻璃 / 宣纸二选一，下次呼出面板时生效。
+    private func panelStyleItem() -> NSMenuItem {
+        let submenu = NSMenu()
+        let choices: [(PanelStyle, String)] = [
+            (.liquidGlass, L10n.menuPanelStyleGlass),
+            (.paper, L10n.menuPanelStylePaper)
+        ]
+        for (style, title) in choices {
+            let menuItem = toggle(title, #selector(choosePanelStyle(_:)), Preferences.panelStyle == style)
+            menuItem.representedObject = style.rawValue
+            submenu.addItem(menuItem)
+        }
+        let parent = NSMenuItem(title: L10n.menuPanelStyle, action: nil, keyEquivalent: "")
+        parent.submenu = submenu
+        return parent
     }
 
     private func toggle(_ title: String, _ selector: Selector, _ isOn: Bool) -> NSMenuItem {
@@ -63,6 +83,13 @@ final class StatusMenuController: NSObject {
         Preferences.sameAppHotkeyEnabled.toggle()
         sender.state = Preferences.sameAppHotkeyEnabled ? .on : .off
         onSameAppHotkeyChanged(Preferences.sameAppHotkeyEnabled)
+    }
+
+    @objc private func choosePanelStyle(_ sender: NSMenuItem) {
+        Preferences.panelStyle = PanelStyle(storedValue: sender.representedObject as? String)
+        for sibling in sender.menu?.items ?? [] {
+            sibling.state = (sibling.representedObject as? String) == Preferences.panelStyle.rawValue ? .on : .off
+        }
     }
 
     @objc private func showPermissions() {

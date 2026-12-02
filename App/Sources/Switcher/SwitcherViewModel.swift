@@ -17,6 +17,11 @@ final class SwitcherViewModel: ObservableObject {
     @Published private(set) var items: [Item] = []
     @Published private(set) var selection: Int?
     @Published private(set) var thumbnails: [UInt32: NSImage] = [:]
+    @Published private(set) var panelStyle = PanelStyle.defaultStyle
+    /// 从 NSWorkspace 读的无障碍设置。面板是非激活 NSPanel，SwiftUI 环境值之外再兜一层，
+    /// 两边任一为真就算开启（见 SwitcherView.appearance）。
+    @Published private(set) var reduceTransparency = false
+    @Published private(set) var increaseContrast = false
 
     private var iconCache: [pid_t: NSImage] = [:]
 
@@ -30,6 +35,14 @@ final class SwitcherViewModel: ObservableObject {
 
     func setThumbnail(_ image: NSImage, for windowID: UInt32) {
         thumbnails[windowID] = image
+    }
+
+    /// 每次会话开始时调用：读菜单里的面板风格和系统无障碍设置。
+    func refreshAppearance() {
+        let workspace = NSWorkspace.shared
+        panelStyle = Preferences.panelStyle
+        reduceTransparency = workspace.accessibilityDisplayShouldReduceTransparency
+        increaseContrast = workspace.accessibilityDisplayShouldIncreaseContrast
     }
 
     func clear() {

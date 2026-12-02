@@ -106,6 +106,7 @@ final class SwitcherController {
     private func beginSession(scope: Scope) {
         let options = filterOptions(scope: scope)
         requestedThumbnails = []
+        model.refreshAppearance()
         apply(store.cachedList(options: options))
         registerSessionHotkeys()
         modifiers.start { [weak self] in self?.send(.modifierReleased) }

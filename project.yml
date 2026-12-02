@@ -15,7 +15,7 @@ settings:
     DEVELOPMENT_TEAM: ""   # 填你自己的 Team ID（Developer ID 签名用）
 
 targets:
-  # 纯逻辑模块：只依赖 Swift 标准库，可单测，也可用 SwiftPM（Package.swift）单独跑。
+  # 纯逻辑模块：只依赖 Foundation 与 Swift 标准库，可单测，也可用 SwiftPM（Package.swift）单独跑。
   SwitcherCore:
     type: framework
     platform: macOS
@@ -51,12 +51,13 @@ targets:
         embed: true
       - sdk: ScreenCaptureKit.framework
       - sdk: Carbon.framework
+      - sdk: Security.framework
     settings:
       base:
         PRODUCT_NAME: Suoying
         PRODUCT_BUNDLE_IDENTIFIER: io.github.yinerx.suoying
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.0.2"
+        CURRENT_PROJECT_VERSION: "2"
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/Suoying.entitlements
         # 公证要求开启 Hardened Runtime；本 App 不需要任何运行时例外。

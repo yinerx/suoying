@@ -36,12 +36,35 @@ macOS 菜单栏小工具：按 `⌥Tab` 呼出横向缩略图切换器，只列�
 
 不接管系统 `⌘Tab`。
 
+## 检查更新与发版
+
+- **菜单栏入口**：菜单栏提供「检查更新…」与「自动检查更新」开关（默认开启）。
+- **自动检查**：启动后延迟约 30 秒、且距上次成功检查满 24 小时才在后台检查；网络或服务异常静默不打扰；同一新版本（按 `versionCode`）只自动提醒一次，手动检查不受限制。
+- **更新机制**：
+  1. 先直接读取 `https://github.com/yinerx/suoying/releases/latest/download/latest.json`（跟随跳转）；
+  2. 仅在网络异常、403 / 429 或 5xx 等可重试失败时，回退至 GitHub Release API（`api.github.com/repos/yinerx/suoying/releases/latest`）查找名为 `latest.json` 的附件再解析（绝不拿 `tag_name` 比版本）；403 / 429 时给出「换个网络或稍后再试」的中文提示；
+  3. 只比较 `versionCode` 整数判断是否有新版，只从 `latest.json` 的 `downloadUrl`（强制 `https`）下载，所有请求均带 `User-Agent: Suoying/<versionName> (macOS)`；
+  4. 下载解压后校验可选 SHA-256、核对 `CFBundleVersion`，并用 `Security.framework` 公开 API 校验代码签名与当前运行的 App 一致；ad-hoc 开发的无证书构建自动降级提示「无法校验，仅手动安装」。通过后在访达中显示新版，由用户拖入「应用程序」替换。
+- **自动发版**：推 tag 时由 `.github/workflows/build.yml` 自动测试、构建、生成 `latest.json` 并通过 `gh release create` 创建 Release（挂载固定文件名的 `Suoying.zip` 与 `latest.json`）。完整发版步骤、`latest.json` 字段示例与测试清单见 [BUILD.md](BUILD.md#6-发版与-app-内检查更新)。
+
+```json
+{
+  "versionCode": 2,
+  "versionName": "0.0.2",
+  "changelog": "- 新增 App 内检查更新",
+  "downloadUrl": "https://github.com/yinerx/suoying/releases/download/0.0.2/Suoying.zip",
+  "sha256": "<64位十六进制SHA-256>",
+  "minimumSystemVersion": "26.0",
+  "publishedAt": "2026-12-03T02:30:00Z"
+}
+```
+
 ## 结构
 
 ```
 Package.swift            SwiftPM：只描述纯逻辑模块 SwitcherCore + 单测
 project.yml              XcodeGen：App + SwitcherCore 框架 + 单测 bundle
-Sources/SwitcherCore/    纯逻辑（只依赖 Swift 标准库）
+Sources/SwitcherCore/    纯逻辑（只依赖 Foundation 与 Swift 标准库）
   WindowModel.swift        窗口身份、矩形、AX / CG 快照、候选
   WindowMatcher.swift      AX 窗口 ↔ CGWindowList 窗口按位置配对（替代私有 _AXUIElementGetWindow）
   WindowFilter.swift       过滤规则（当前 Space、最小化、隐藏、零尺寸、自身、layer≠0 …）
@@ -51,6 +74,10 @@ Sources/SwitcherCore/    纯逻辑（只依赖 Swift 标准库）
   ThumbnailSizing.swift    缩略图像素尺寸
   PanelAppearance.swift    面板风格偏好 + 减少透明度 / 增强对比度 / 减少动态效果 → 渲染方式
   PanelGeometry.swift      面板窗口尺寸（内容区 + 四周透明边）
+  UpdateManifest.swift     latest.json 解析与 https 下载地址校验
+  UpdatePolicy.swift       版本整数比较、错误分类、回退策略、24h 调度、提示去重、SHA-256 校验
+  UpdateChecker.swift      主源 / 备用 Release API 检查流程与请求头构造
+  CodeSignatureVerdict.swift 代码签名比对与 ad-hoc 降级裁决
 Tests/SwitcherCoreTests/ XCTest 单测
 App/
   Info.plist, Suoying.entitlements
@@ -59,6 +86,7 @@ App/
   Sources/Permissions/     权限检测与首启引导
   Sources/Core/            AX 封装、窗口枚举、WindowStore（缓存 + MRU + AXObserver）、聚焦、缩略图
   Sources/Switcher/        Carbon 热键、修饰键监听、控制器、面板、SwiftUI 视图
+  Sources/Update/          URLSession 网络层、更新控制器、下载解压准备、Security 签名检查、进度小窗
 distribution/ExportOptions.plist   Developer ID 导出配置
 tools/make_icon.py                 占位图标生成脚本
 ```
@@ -66,7 +94,7 @@ tools/make_icon.py                 占位图标生成脚本
 ## 只用公开 API
 
 没有 `@_silgen_name`、没有 CGS* / SLS* / `_AXUIElementGetWindow` / `_AXUIElementCreateWithRemoteToken` / `GetProcessForPID`，也没有读未公开的 `AXFullScreen` 属性。
-用到的：AX（ApplicationServices）、`CGWindowListCopyWindowInfo`、`CGEventSource.flagsState`、ScreenCaptureKit、Carbon `RegisterEventHotKey`、`NSRunningApplication.activate`、`NSEvent` 监听。
+用到的：AX（ApplicationServices）、`CGWindowListCopyWindowInfo`、`CGEventSource.flagsState`、ScreenCaptureKit、Carbon `RegisterEventHotKey`、`NSRunningApplication.activate`、`NSEvent` 监听、`URLSession`、`CryptoKit`（`SHA256`）、`Security.framework`（`SecCodeCopySelf`、`SecStaticCodeCreateWithPath`、`SecCodeCopySigningInformation`、`SecCodeCopyDesignatedRequirement`、`SecStaticCodeCheckValidity`）。
 
 ## 许可
 

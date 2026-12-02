@@ -1,0 +1,69 @@
+import XCTest
+@testable import SwitcherCore
+
+final class CodeSignatureVerdictTests: XCTestCase {
+    private let developerID = CodeSigningSummary(
+        identifier: "io.github.yinerx.suoying", teamIdentifier: "TEAM123456", isAdHoc: false
+    )
+    private let adHoc = CodeSigningSummary(identifier: "io.github.yinerx.suoying", teamIdentifier: nil, isAdHoc: true)
+
+    private func verdict(
+        current: CodeSigningSummary, candidate: CodeSigningSummary, satisfies: Bool = true
+    ) -> SignatureVerdict {
+        SignatureComparison.verdict(current: current, candidate: candidate, candidateSatisfiesCurrentRequirement: satisfies)
+    }
+
+    func testSameIdentityMatches() {
+        XCTAssertEqual(verdict(current: developerID, candidate: developerID), .match)
+    }
+
+    func testAdHocCurrentBuildIsUnverifiable() {
+        XCTAssertEqual(verdict(current: adHoc, candidate: developerID), .unverifiable)
+        XCTAssertEqual(verdict(current: adHoc, candidate: adHoc), .unverifiable)
+        XCTAssertEqual(verdict(current: .unsigned, candidate: developerID), .unverifiable)
+    }
+
+    func testSignedWithoutTeamIsUnverifiable() {
+        let noTeam = CodeSigningSummary(identifier: "io.github.yinerx.suoying", teamIdentifier: nil, isAdHoc: false)
+        XCTAssertEqual(verdict(current: noTeam, candidate: developerID), .unverifiable)
+    }
+
+    func testUnsignedOrAdHocCandidateIsRejected() {
+        XCTAssertEqual(verdict(current: developerID, candidate: .unsigned), .mismatch(.candidateUnsigned))
+        XCTAssertEqual(verdict(current: developerID, candidate: adHoc), .mismatch(.candidateUnsigned))
+    }
+
+    func testDifferentIdentifierOrTeamIsRejected() {
+        let otherApp = CodeSigningSummary(identifier: "com.example.other", teamIdentifier: "TEAM123456", isAdHoc: false)
+        XCTAssertEqual(verdict(current: developerID, candidate: otherApp), .mismatch(.differentIdentifier))
+        let otherTeam = CodeSigningSummary(identifier: "io.github.yinerx.suoying", teamIdentifier: "EVIL000000", isAdHoc: false)
+        XCTAssertEqual(verdict(current: developerID, candidate: otherTeam), .mismatch(.differentTeam))
+    }
+
+    func testRequirementFailureIsRejectedEvenIfSummaryMatches() {
+        XCTAssertEqual(verdict(current: developerID, candidate: developerID, satisfies: false),
+                       .mismatch(.requirementNotSatisfied))
+    }
+
+    func testEmptyIdentifierOrTeamTreatedAsMissing() {
+        let emptyTeam = CodeSigningSummary(identifier: "io.github.yinerx.suoying", teamIdentifier: "", isAdHoc: false)
+        XCTAssertEqual(verdict(current: emptyTeam, candidate: developerID), .unverifiable)
+        let emptyID = CodeSigningSummary(identifier: "", teamIdentifier: "TEAM123456", isAdHoc: false)
+        XCTAssertEqual(verdict(current: developerID, candidate: emptyID), .mismatch(.candidateUnsigned))
+    }
+
+    func testRequirementClosureSkippedWhenUnverifiable() {
+        var called = false
+        func evaluateRequirement() -> Bool {
+            called = true
+            return false
+        }
+        let result = SignatureComparison.verdict(
+            current: adHoc,
+            candidate: developerID,
+            candidateSatisfiesCurrentRequirement: evaluateRequirement()
+        )
+        XCTAssertEqual(result, .unverifiable)
+        XCTAssertFalse(called)
+    }
+}

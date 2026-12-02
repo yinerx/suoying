@@ -7,14 +7,17 @@ final class StatusMenuController: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let onShowPermissions: () -> Void
     private let onSameAppHotkeyChanged: (Bool) -> Void
+    private let onCheckForUpdates: () -> Void
 
     init(
         hotkeysFailed: Bool,
         onShowPermissions: @escaping () -> Void,
-        onSameAppHotkeyChanged: @escaping (Bool) -> Void
+        onSameAppHotkeyChanged: @escaping (Bool) -> Void,
+        onCheckForUpdates: @escaping () -> Void
     ) {
         self.onShowPermissions = onShowPermissions
         self.onSameAppHotkeyChanged = onSameAppHotkeyChanged
+        self.onCheckForUpdates = onCheckForUpdates
         super.init()
         item.button?.image = NSImage(
             systemSymbolName: "rectangle.on.rectangle.angled", accessibilityDescription: L10n.appName
@@ -35,6 +38,11 @@ final class StatusMenuController: NSObject {
         menu.addItem(panelStyleItem())
         menu.addItem(.separator())
         menu.addItem(action(L10n.menuPermissions, #selector(showPermissions)))
+        menu.addItem(.separator())
+        menu.addItem(action(L10n.menuCheckForUpdates, #selector(checkForUpdates)))
+        menu.addItem(toggle(
+            L10n.menuAutoCheckUpdates, #selector(toggleAutoCheckUpdates(_:)), Preferences.automaticallyCheckForUpdates
+        ))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: L10n.menuQuit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         return menu
@@ -94,5 +102,14 @@ final class StatusMenuController: NSObject {
 
     @objc private func showPermissions() {
         onShowPermissions()
+    }
+
+    @objc private func checkForUpdates() {
+        onCheckForUpdates()
+    }
+
+    @objc private func toggleAutoCheckUpdates(_ sender: NSMenuItem) {
+        Preferences.automaticallyCheckForUpdates.toggle()
+        sender.state = Preferences.automaticallyCheckForUpdates ? .on : .off
     }
 }

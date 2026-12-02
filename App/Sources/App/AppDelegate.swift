@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = WindowStore()
     private lazy var switcher = SwitcherController(store: store)
     private let onboarding = OnboardingWindowController()
+    private let updater = UpdateController()
     private var statusMenu: StatusMenuController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -29,9 +30,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusMenu = StatusMenuController(
             hotkeysFailed: switcher.hotkeysFailed,
             onShowPermissions: { [weak self] in self?.onboarding.show() },
-            onSameAppHotkeyChanged: { [weak self] enabled in self?.switcher.setSameAppHotkey(enabled: enabled) }
+            onSameAppHotkeyChanged: { [weak self] enabled in self?.switcher.setSameAppHotkey(enabled: enabled) },
+            onCheckForUpdates: { [weak self] in self?.updater.checkManually() }
         )
         showOnboardingIfNeeded()
+        updater.startAutomaticChecks()
     }
 
     /// 缺权限，或者第一次启动，就弹引导。

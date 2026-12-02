@@ -1,6 +1,10 @@
 name: Build
 
-# 未签名（ad-hoc）构建。正式分发需要 Developer ID 签名 + 公证，见 BUILD.md。
+# 未签名（ad-hoc）构建。
+# 注意：要让 App 内更新支持「签名一致直接覆盖安装」，正式发版必须使用**同一个**
+# Developer ID Application 证书签名并公证（尚未配置，也未写入任何证书/secrets）。
+# 当前 ad-hoc 签名每次构建的身份都不同，App 内更新会自动降级为「无法校验，仅手动安装」。
+# 接入 Developer ID 签名 + 公证的步骤与导出配置见 BUILD.md。
 on:
   push:
     branches: [main]
@@ -15,6 +19,14 @@ jobs:
   build:
     runs-on: macos-26
     timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      artifact_name: ${{ steps.pkg.outputs.name }}
+      version_name: ${{ steps.pkg.outputs.version_name }}
+      version_code: ${{ steps.pkg.outputs.version_code }}
+      min_macos: ${{ steps.pkg.outputs.min_macos }}
+      sha256: ${{ steps.pkg.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -49,6 +61,10 @@ jobs:
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             | tail -n 60
 
+      # 正式签名接入点（未来配置 Developer ID 后替换下面的 ad-hoc 构建）：
+      # 1. 在临时钥匙串导入 Developer ID Application 证书；
+      # 2. 用 xcodebuild archive + xcodebuild -exportArchive（distribution/ExportOptions.plist）导出；
+      # 3. 对打包出的 ZIP 运行 xcrun notarytool submit --wait，再对 .app 运行 xcrun stapler staple 后重新打包 ZIP。
       - name: Build Release (ad-hoc signed)
         run: |
           set -o pipefail
@@ -61,15 +77,29 @@ jobs:
       - name: Package Suoying.app
         id: pkg
         run: |
+          set -euo pipefail
           APP="build/Build/Products/Release/Suoying.app"
+          PLIST="$APP/Contents/Info.plist"
           test -d "$APP"
-          plutil -p "$APP/Contents/Info.plist" | grep -E 'CFBundleShortVersionString|CFBundleVersion|LSMinimumSystemVersion' || true
+          test -f "$PLIST"
+          plutil -p "$PLIST" | grep -E 'CFBundleShortVersionString|CFBundleVersion|LSMinimumSystemVersion' || true
           codesign -dv "$APP" 2>&1 | head -5 || true
           mkdir -p dist
           ditto -c -k --sequesterRsrc --keepParent "$APP" dist/Suoying.zip
           shasum -a 256 dist/Suoying.zip | tee dist/Suoying.zip.sha256
+
+          VERSION_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")
+          VERSION_CODE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")
+          MIN_MACOS=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$PLIST")
+          SHA256=$(awk '{print $1}' dist/Suoying.zip.sha256)
           NAME="Suoying-${GITHUB_REF_NAME//\//-}-unsigned"
-          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          {
+            echo "name=$NAME"
+            echo "version_name=$VERSION_NAME"
+            echo "version_code=$VERSION_CODE"
+            echo "min_macos=$MIN_MACOS"
+            echo "sha256=$SHA256"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -79,3 +109,108 @@ jobs:
             dist/Suoying.zip.sha256
           if-no-files-found: error
           retention-days: 30
+
+  # 仅在推送 tag（refs/tags/）时创建 GitHub Release 并挂载固定文件名的 Suoying.zip 与 latest.json。
+  # main 分支、功能分支、PR 和手动触发（workflow_dispatch）均不会执行此 job。
+  # 权限收口：只有本 job 申请 contents: write，build job 保持 contents: read。
+  release:
+    needs: build
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: dist
+
+      - name: Verify version metadata and generate latest.json
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
+          MIN_MACOS: ${{ needs.build.outputs.min_macos }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test -f dist/Suoying.zip
+
+          # 校验 versionCode 必须为非负整数（无多余前导零，保证合法 JSON 整数；App 仅按 versionCode 整数判断新旧）
+          if ! [[ "$VERSION_CODE" =~ ^(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Info.plist 的 CFBundleVersion（$VERSION_CODE）不是合法的非负整数，中止发布。"
+            exit 1
+          fi
+
+          # 校验 tag（去掉可选前缀 v）与 Info.plist 的 CFBundleShortVersionString 一致。
+          # 本校验只在 tag 发布 job 执行，不会影响 main / 分支 / PR 构建；
+          # 发现不一致时直接失败，避免把错误版本号或旧 versionCode 写进 latest.json。
+          TAG_VERSION="${TAG#v}"
+          if [ "$TAG_VERSION" != "$VERSION_NAME" ]; then
+            echo "::error::Tag（$TAG → $TAG_VERSION）与 Info.plist 的 versionName（$VERSION_NAME）不一致，请先更新 project.yml 中的 MARKETING_VERSION / CURRENT_PROJECT_VERSION 再打 tag。"
+            exit 1
+          fi
+
+          # 从上一个 tag 到当前 tag 的提交标题生成 changelog（无额外 API 请求，内容与 Release 说明一致）
+          PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+          if [ -n "$PREV_TAG" ]; then
+            CHANGELOG=$(git log --no-merges --pretty=format:'- %s' "${PREV_TAG}..${TAG}")
+          else
+            CHANGELOG=$(git log --no-merges --pretty=format:'- %s' -n 20 "$TAG")
+          fi
+          if [ -z "$CHANGELOG" ]; then
+            CHANGELOG="- 发布 ${VERSION_NAME}"
+          fi
+
+          PUBLISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${TAG}/Suoying.zip"
+
+          jq -n \
+            --argjson versionCode "$VERSION_CODE" \
+            --arg versionName "$VERSION_NAME" \
+            --arg changelog "$CHANGELOG" \
+            --arg downloadUrl "$DOWNLOAD_URL" \
+            --arg sha256 "$SHA256" \
+            --arg minimumSystemVersion "$MIN_MACOS" \
+            --arg publishedAt "$PUBLISHED_AT" \
+            '{
+              versionCode: $versionCode,
+              versionName: $versionName,
+              changelog: $changelog,
+              downloadUrl: $downloadUrl,
+              sha256: $sha256,
+              minimumSystemVersion: $minimumSystemVersion,
+              publishedAt: $publishedAt
+            }' > dist/latest.json
+
+          # 基本自检：确认合法 JSON、versionCode 为数字、downloadUrl 为 https
+          jq -e '(.versionCode | type == "number") and (.downloadUrl | startswith("https://"))' dist/latest.json >/dev/null
+          cat dist/latest.json
+
+          {
+            printf '%s\n\n' "$CHANGELOG"
+            printf '---\n'
+            printf 'SHA-256 (`Suoying.zip`): `%s`\n' "$SHA256"
+            printf '\n> 注意：当前 CI 构建为临时（ad-hoc）签名，每次构建签名身份不同；尚未配置 Developer ID 签名与公证，App 内更新会提示「无法校验，仅手动安装」。\n'
+          } > dist/release-notes.md
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          # 仅挂载固定文件名的安装包与更新清单：Suoying.zip 与 latest.json
+          gh release create "$TAG" \
+            dist/Suoying.zip \
+            dist/latest.json \
+            --title "梭影 ${VERSION_NAME}" \
+            --notes-file dist/release-notes.md

@@ -17,6 +17,8 @@ enum L10n {
     static var menuPanelStyle: String { tr("menu.panelStyle", "面板风格") }
     static var menuPanelStyleGlass: String { tr("menu.panelStyle.glass", "液态玻璃") }
     static var menuPanelStylePaper: String { tr("menu.panelStyle.paper", "宣纸") }
+    static var menuCheckForUpdates: String { tr("menu.checkForUpdates", "检查更新…") }
+    static var menuAutoCheckUpdates: String { tr("menu.autoCheckUpdates", "自动检查更新") }
     static var menuQuit: String { tr("menu.quit", "退出梭影") }
     static var menuHotkeyFailed: String { tr("menu.hotkeyFailed", "⚠︎ 快捷键注册失败（可能被其他应用占用）") }
 
@@ -48,4 +50,84 @@ enum L10n {
     }
     static var onboardingRelaunch: String { tr("onboarding.relaunch", "重新启动梭影") }
     static var onboardingDone: String { tr("onboarding.done", "完成") }
+
+    // 检查更新
+    static var updateChecking: String { tr("update.checking", "正在检查更新…") }
+    static func updateDownloading(_ version: String) -> String {
+        String(format: tr("update.downloading", "正在下载梭影 %@…"), version)
+    }
+    static var updateUpToDateTitle: String { tr("update.upToDate.title", "已是最新版本") }
+    static func updateUpToDateMessage(_ version: String) -> String {
+        String(format: tr("update.upToDate.message", "当前运行的梭影 %@ 已是最新版本。"), version)
+    }
+    static func updateAvailableTitle(_ version: String) -> String {
+        String(format: tr("update.available.title", "发现新版本 %@"), version)
+    }
+    static func updateAvailableMessage(_ currentVersion: String) -> String {
+        String(format: tr("update.available.message", "当前版本为 %@。以下是更新内容："), currentVersion)
+    }
+    static var updateNoChangelog: String { tr("update.noChangelog", "（暂无更新说明）") }
+    static var updateDownload: String { tr("update.action.download", "下载更新") }
+    static var updateLater: String { tr("update.action.later", "以后再说") }
+    static var updateCancel: String { tr("update.action.cancel", "取消") }
+    static var updateOK: String { tr("update.action.ok", "好") }
+    static func updateReadyTitle(_ version: String) -> String {
+        String(format: tr("update.ready.title", "梭影 %@ 已准备好安装"), version)
+    }
+    static var updateReadyMessage: String {
+        tr("update.ready.message", "新版已下载并验证代码签名与当前应用一致。请在访达中将新的 Suoying.app 拖入「应用程序」文件夹替换旧版。")
+    }
+    static var updateUnverifiedTitle: String { tr("update.unverified.title", "无法校验，仅手动安装") }
+    static var updateUnverifiedMessage: String {
+        tr(
+            "update.unverified.message",
+            "当前运行的是临时（ad-hoc）签名或未签名的开发构建，没有稳定的签名身份，无法验证新包与当前应用是否来自同一开发者。请确认下载来源可信后，再手动拖入「应用程序」替换。"
+        )
+    }
+    static var updateSignatureMismatchTitle: String {
+        tr("update.signatureMismatch.title", "代码签名不一致，已取消安装")
+    }
+    static var updateSignatureMismatchMessage: String {
+        tr(
+            "update.signatureMismatch.message",
+            "下载的新版安装包未通过代码签名校验（签名无效或与当前应用不是同一开发者身份），不能直接覆盖安装。已删除下载的临时文件。"
+        )
+    }
+    static var updateRevealAndQuit: String { tr("update.action.revealAndQuit", "在访达中显示并退出") }
+    static var updateReveal: String { tr("update.action.reveal", "仅在访达中显示") }
+    static var updateFailedTitle: String { tr("update.failed.title", "检查更新失败") }
+    static var updateDownloadFailedTitle: String { tr("update.downloadFailed.title", "下载或准备更新失败") }
+    static var updateErrorNetwork: String {
+        tr("update.error.network", "无法连接更新服务器（网络异常或连接超时），请检查网络后重试。")
+    }
+    static var updateErrorRateLimited: String {
+        tr("update.error.rateLimited", "更新服务访问被拒绝或触发限流，请换个网络或稍后再试。")
+    }
+    static var updateErrorNotPublished: String {
+        tr("update.error.notPublished", "当前还没有找到已发布的更新版本。")
+    }
+    static func updateErrorHTTP(_ statusCode: Int) -> String {
+        String(format: tr("update.error.http", "更新服务器返回异常响应（HTTP %@），请稍后再试。"), String(statusCode))
+    }
+    static var updateErrorMalformed: String {
+        tr("update.error.malformed", "更新信息格式异常，无法解析，请稍后再试。")
+    }
+    static var updateErrorNoManifest: String {
+        tr("update.error.noManifest", "最新发布中缺少更新清单（latest.json），暂时无法判断是否已有新版。")
+    }
+    static var updateErrorUnknownVersion: String {
+        tr("update.error.unknownVersion", "无法读取当前应用的版本号，无法比较更新。")
+    }
+    static var updateErrorChecksum: String {
+        tr("update.error.checksum", "安装包校验和（SHA-256）不匹配，文件可能已损坏，已取消安装。")
+    }
+    static var updateErrorUnzip: String {
+        tr("update.error.unzip", "无法解压更新包，或解压结果中未找到应用程序。")
+    }
+    static var updateErrorVersionMismatch: String {
+        tr("update.error.versionMismatch", "下载的安装包版本号与更新清单不一致，已取消安装。")
+    }
+    static var updateErrorFileSystem: String {
+        tr("update.error.fileSystem", "保存或处理更新文件时发生磁盘错误，请检查磁盘空间后重试。")
+    }
 }

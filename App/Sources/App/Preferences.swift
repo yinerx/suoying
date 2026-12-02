@@ -9,6 +9,9 @@ enum Preferences {
         static let sameAppHotkey = "sameAppHotkeyEnabled"
         static let onboardingShown = "onboardingShown"
         static let panelStyle = "panelStyle"
+        static let automaticallyCheckForUpdates = "automaticallyCheckForUpdates"
+        static let lastUpdateCheck = "lastUpdateCheck"
+        static let dismissedUpdateVersionCode = "dismissedUpdateVersionCode"
     }
 
     private static var defaults: UserDefaults { .standard }
@@ -19,7 +22,8 @@ enum Preferences {
             Key.includeHiddenApps: false,
             Key.sameAppHotkey: true,
             Key.onboardingShown: false,
-            Key.panelStyle: PanelStyle.defaultStyle.rawValue
+            Key.panelStyle: PanelStyle.defaultStyle.rawValue,
+            Key.automaticallyCheckForUpdates: true
         ])
     }
 
@@ -48,5 +52,35 @@ enum Preferences {
     static var panelStyle: PanelStyle {
         get { PanelStyle(storedValue: defaults.string(forKey: Key.panelStyle)) }
         set { defaults.set(newValue.rawValue, forKey: Key.panelStyle) }
+    }
+
+    /// 是否定期自动检查更新（默认开）。
+    static var automaticallyCheckForUpdates: Bool {
+        get { defaults.bool(forKey: Key.automaticallyCheckForUpdates) }
+        set { defaults.set(newValue, forKey: Key.automaticallyCheckForUpdates) }
+    }
+
+    /// 上次成功检查更新的时间。
+    static var lastUpdateCheck: Date? {
+        get { defaults.object(forKey: Key.lastUpdateCheck) as? Date }
+        set {
+            if let newValue {
+                defaults.set(newValue, forKey: Key.lastUpdateCheck)
+            } else {
+                defaults.removeObject(forKey: Key.lastUpdateCheck)
+            }
+        }
+    }
+
+    /// 自动检查已经提示过的最大 versionCode（避免同一新版反复弹窗）。
+    static var dismissedUpdateVersionCode: Int? {
+        get { defaults.object(forKey: Key.dismissedUpdateVersionCode) as? Int }
+        set {
+            if let newValue {
+                defaults.set(newValue, forKey: Key.dismissedUpdateVersionCode)
+            } else {
+                defaults.removeObject(forKey: Key.dismissedUpdateVersionCode)
+            }
+        }
     }
 }

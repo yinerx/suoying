@@ -52,7 +52,7 @@ App 是菜单栏 App（`LSUIElement`），启动后没有 Dock 图标，只在�
 
 ## 3. 单元测试
 
-纯逻辑在 `SwitcherCore`（只依赖 Swift 标准库），两种跑法：
+纯逻辑在 `SwitcherCore`（只依赖 Foundation 与 Swift 标准库），两种跑法：
 
 ```bash
 # A. SwiftPM（不需要 XcodeGen）
@@ -70,6 +70,11 @@ xcodebuild test -project Suoying.xcodeproj -scheme Suoying -destination 'platfor
 - `PanelAppearanceTests`：默认风格为液态玻璃、存储值往返与非法值回退、风格 → 背景映射、默认变淡 / 缩小 / 抬起、「减少透明度」不换背景只停止变淡、「增强对比度」停止变淡且不改背景、「减少动态效果」去掉缩放与抬起、三项同时开启。
 - `PanelGeometryTests`：空面板与卡片面板尺寸、四周透明边、超宽时夹紧内容区但保留透明边、极窄屏幕不出负值。
 - `SwitcherStateMachineTests`：快速点按不显示面板直接切换、热键晚到（⌥ 已松开）、延迟显示只触发一次、Esc 后松开不切换、Enter 确认、空列表、单项、空闲时事件无效、列表刷新时夹紧选中。
+- `UpdateManifestTests`：`latest.json` 完整解析、忽略多余字段、容忍数字字符串 `versionCode`、缺字段 / null / 类型错 / 负数、空 `downloadUrl` / 非 https / 缺少主机名、非法 JSON、可选字段容错。
+- `UpdatePolicyTests`：`versionCode` 整数比较（`versionName` 不参与）、`CFBundleVersion` 解析、HTTP 状态码分类、可重试回退判定、双源均失败时的错误择优、24 小时频率与时钟回拨、自动提示去重、SHA-256 校验、User-Agent 非空与默认端点。
+- `UpdateCheckerTests`：主源成功不触发备用、所有请求携带 `User-Agent` / `Accept`、网络错误 / 403 / 429 / 5xx 触发备用读取 `latest.json` 附件、404 / 非法 JSON 不触发备用、双源限流、无清单附件报无法判断、全离线（全部使用 `FakeFetcher`，不发真实网络请求）。
+- `GitHubReleaseTests`：从备用 API 的 `assets` 精确匹配 `latest.json`、缺附件不按 `tag_name` 猜版本、非 https / 空地址报错、畸形 JSON。
+- `CodeSignatureVerdictTests`：同身份通过、当前为 ad-hoc / 未签名 / 无 Team ID 降级为「无法校验」、候选未签名 / ad-hoc / Bundle ID 不同 / Team ID 不同 / 未满足 designated requirement 均拒绝、降级时不触发 requirement 求值。
 
 > 在写代码的 Linux 机器上没有 Swift 工具链，**这些测试一次都没有运行过**。
 
@@ -132,9 +137,67 @@ xcrun stapler staple dist/Suoying.app
 spctl -a -vvv -t exec dist/Suoying.app
 ```
 
-失败时用 `xcrun notarytool log <submission-id> --keychain-profile suoying-notary` 看原因。分发 DMG 的话，对 DMG 也要签名、公证、staple。自动更新（Sparkle）属于方案第 8 周，本 MVP 未接入。
+失败时用 `xcrun notarytool log <submission-id> --keychain-profile suoying-notary` 看原因。分发 DMG 的话，对 DMG 也要签名、公证、staple。
 
-## 6. 手动测试清单（MVP）
+## 6. 发版与 App 内检查更新
+
+### 6.1 自动发版步骤（GitHub Actions）
+
+App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Release 上固定命名的两个附件：`Suoying.zip` 与 `latest.json`。
+
+发版步骤：
+
+1. 在 `project.yml` 更新 `Suoying` 目标的版本号：
+   - `MARKETING_VERSION`（对应 `CFBundleShortVersionString` / `versionName`，例如 `"0.0.2"`）
+   - `CURRENT_PROJECT_VERSION`（对应 `CFBundleVersion` / `versionCode`，**严格递增的非负整数**，例如 `"2"`）
+2. 提交变更并合入 `main`（分支与 PR 只执行构建与测试，不会发版）。
+3. 打与 `MARKETING_VERSION` 一致的 tag（支持 `0.0.2` 或 `v0.0.2`）并推送：
+   ```bash
+   git tag 0.0.2
+   git push origin 0.0.2
+   ```
+4. `.github/workflows/build.yml` 自动运行：
+   - `build` job（`permissions: contents: read`，`macos-26`）：`xcodegen generate` → `swift test` → `xcodebuild test` → Release 构建 → `ditto` 打包 `dist/Suoying.zip`，并从构建出的 `Suoying.app/Contents/Info.plist` 读取 `versionName`、`versionCode`、`minimumSystemVersion` 与 ZIP 的 SHA-256。
+   - `release` job（仅在 `push` 且 `refs/tags/` 时触发，`permissions: contents: write`）：
+     1. 校验 `versionCode` 为非负整数，且去掉可选前缀 `v` 后的 tag 名与 `Info.plist` 的 `versionName` 一致（不一致时直接失败，防止把错误版本号写入 `latest.json`；该校验不影响分支 / PR 构建）。
+     2. 用 `git log` 提取自上一个 tag 以来的提交标题作为 `changelog`，并用 `jq` 生成 `dist/latest.json`（自动转义引号与换行）。
+     3. 用 `gh release create` 创建 Release，挂载固定文件名的 `dist/Suoying.zip` 与 `dist/latest.json`。
+
+> **签名提示**：当前 CI 尚未配置 Developer ID 证书，构建产物为临时 ad-hoc 签名（每次构建签名身份都不同）。**要让新旧版本支持「签名一致后直接覆盖安装」，正式发版必须使用同一个 Developer ID Application 证书签名并公证**；接入点已标注在 `.github/workflows/build.yml` 注释中（不提交任何证书或密钥）。
+
+### 6.2 `latest.json` 格式与示例
+
+必填字段：`versionCode`（整数；App 容忍数字字符串）、`versionName`（非空字符串）、`changelog`（字符串，可为空）、`downloadUrl`（非空 `https://` 地址）。
+可选字段：`sha256`（ZIP 的十六进制 SHA-256）、`minimumSystemVersion`、`publishedAt`（UTC ISO-8601）。多余字段会被忽略。
+
+```json
+{
+  "versionCode": 2,
+  "versionName": "0.0.2",
+  "changelog": "- 新增 App 内检查更新（菜单栏入口、自动检查与签名校验）\n- 修复部分边界问题",
+  "downloadUrl": "https://github.com/yinerx/suoying/releases/download/0.0.2/Suoying.zip",
+  "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "minimumSystemVersion": "26.0",
+  "publishedAt": "2026-12-03T02:30:00Z"
+}
+```
+
+### 6.3 App 内检查更新的行为
+
+- **菜单入口**：菜单栏 → 「检查更新…」（手动检查）与「自动检查更新」开关（默认开启，存在 UserDefaults 的 `automaticallyCheckForUpdates`）。
+- **自动检查**：启动后延迟约 30 秒检查一次（之后每 6 小时判断是否到达周期），仅在开关开启且距上次成功检查 ≥ 24 小时（或从未检查过）时发起请求；失败静默不弹窗；同一 `versionCode` 提示过一次后记录到 `dismissedUpdateVersionCode`，自动检查不再重复弹窗，手动「检查更新…」仍会正常提示。
+- **网络来源与回退**：
+  1. 主源：`https://github.com/yinerx/suoying/releases/latest/download/latest.json`（普通文件下载，`URLSession` 自动跟随 302 跳转）。
+  2. 仅当主源遇到可重试错误（网络不通 / 超时、HTTP 403 / 429、5xx）时，回退请求 `https://api.github.com/repos/yinerx/suoying/releases/latest`，从 `assets` 中精确查找名为 `latest.json` 的附件并下载其 `browser_download_url`（绝不拿 `tag_name` / `name` 比版本；若无该附件则提示无法判断）。404 与 JSON 格式错误不回退。
+  3. 遇到 HTTP 403 / 429 时给出可读中文提示（建议换个网络或稍后再试），不只显示状态码。
+  4. 所有请求均携带非空 `User-Agent: Suoying/<versionName> (macOS)`；超时 15 秒。
+- **版本判断与下载**：严格只比较 `versionCode` 整数（`versionName` 不参与比较）；下载严格使用 `latest.json` 中的 `downloadUrl`（强制 `https`），不自行拼接地址。
+- **校验与安装**：下载到 `~/Library/Caches/io.github.yinerx.suoying/Updates/<versionCode>/`，校验可选 SHA-256，使用 `/usr/bin/ditto` 解压，核对解压出的 `Info.plist` 中 `CFBundleVersion` 与 `versionCode` 一致，再使用 `Security.framework` 公开 API（`SecCodeCopySelf`、`SecStaticCodeCreateWithPath`、`SecCodeCopySigningInformation`、`SecCodeCopyDesignatedRequirement`、`SecStaticCodeCheckValidity`）校验签名：
+  - **签名一致**：确认同一 Bundle ID、同一 Team ID，且通过全部架构与嵌套框架的严格校验并满足当前 App 的 designated requirement；随后在访达中显示新版 `Suoying.app`，由用户拖入「应用程序」替换（支持「在访达中显示并退出」）。
+  - **ad-hoc / 未签名开发构建**：当前运行版本无稳定签名身份，降级弹窗提示「无法校验，仅手动安装」并说明原因，不静默放行、不崩溃。
+  - **签名不一致或被篡改**：拒绝安装并自动删除下载的临时目录。
+
+## 7. 手动测试清单（MVP）
 
 准备：开 3 个以上 App，其中一个 App 开 2 扇窗口；最小化 1 扇；隐藏 1 个 App（⌘H）；另建一个桌面（Space）放 1 扇窗口。
 
@@ -191,7 +254,20 @@ spctl -a -vvv -t exec dist/Suoying.app
 - [ ] 连开 50 扇窗口，反复呼出 200 次，在「活动监视器」里看梭影和 WindowServer 的内存是否稳定（方案 2.3 的压测）。
 - [ ] 系统 `⌘Tab` 行为完全不受影响。
 
-## 7. 已知局限（MVP 刻意不做，或公开 API 做不到）
+**检查更新**
+- [ ] 全新启动（或清除偏好 `defaults delete io.github.yinerx.suoying automaticallyCheckForUpdates lastUpdateCheck dismissedUpdateVersionCode`）后，菜单栏出现「检查更新…」和「自动检查更新」（默认打勾）。
+- [ ] 点击「自动检查更新」可切换开关状态，退出重开后保持原状态。
+- [ ] 点击「检查更新…」出现进度小窗「正在检查更新…」；检查中再次点击菜单不会并发重复发起请求。
+- [ ] 无可用新版（当前 `versionCode` ≥ 远端）时，弹出「已是最新版本」提示并显示当前版本号。
+- [ ] 无新发布（404）或断网时，弹出可读中文错误提示；遇到 403 / 429 限流时提示「请换个网络或稍后再试」而非仅显示数字状态码。
+- [ ] 发现新版（远端 `versionCode` > 当前）时，弹窗展示新版本名、当前版本名与可滚动更新说明，提供「下载更新」与「以后再说」。
+- [ ] 点击「下载更新」弹出进度小窗并支持「取消」；取消后不会继续弹窗或残留文件。
+- [ ] 在 ad-hoc 签名构建上完成下载后，明确提示「无法校验，仅手动安装」并说明原因，点击「在访达中显示并退出」可在访达中定位到解压出的 `Suoying.app` 并退出当前实例。
+- [ ] 在同一 Developer ID 签名构建上（配置证书后）：同签名新版提示已通过校验并可在访达中显示；不同 Team / 篡改包被拒绝并自动删除临时目录。
+- [ ] 启动自动检查：开启开关且超过 24 小时（或把 `lastUpdateCheck` 调到 25 小时前）重启 App，约 30 秒后自动检查；断网时静默不弹窗；发现新版弹出一次并点「以后再说」后，再次重启不会对同一 `versionCode` 重复弹窗，但手动点「检查更新…」仍能看到新版。
+- [ ] 关闭「自动检查更新」后重启，等待 30 秒以上不会发起自动检查请求。
+
+## 8. 已知局限（MVP 刻意不做，或公开 API 做不到）
 
 - **聚焦可靠性**：只用 AX `kAXRaiseAction` + `NSRunningApplication.activate`。macOS 14 起 `activate` 只是「建议」，偶发「窗口提起来了但键盘焦点没过去」。App 会读回 `kAXFocusedWindowAttribute` 验证并重试一次。根治要用私有 SLPS（方案 V1）。
 - **窗口身份**：没有用私有的 `_AXUIElementGetWindow`，改为按「同 pid + 位置尺寸」把 AX 窗口和 CGWindowList 对上，以拿到 CGWindowID（截图）、layer、是否在当前 Space。两扇窗口完全重叠且标题相同时可能配错缩略图；窗口在枚举瞬间移动也可能暂时配不上（此时显示图标，不判定 Space）。

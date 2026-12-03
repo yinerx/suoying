@@ -22,6 +22,11 @@ public struct SwitcherState: Equatable, Sendable {
     }
 
     public var isActive: Bool { phase != .idle }
+
+    /// 会话进行中且 `index` 落在当前列表范围内。
+    func accepts(_ index: Int) -> Bool {
+        isActive && index >= 0 && index < itemCount
+    }
 }
 
 public enum SwitcherEvent: Equatable, Sendable {
@@ -42,6 +47,10 @@ public enum SwitcherEvent: Equatable, Sendable {
     case confirm
     /// 按 Esc，或其他需要放弃的情况。
     case cancel
+    /// 鼠标真实移动后悬停到第 n 张卡片上（防误触由平台层的 `PointerHoverGate` 把关）。
+    case hover(Int)
+    /// 鼠标点击第 n 张卡片：选中并立即切过去。
+    case click(Int)
 }
 
 public enum SwitcherEffect: Equatable, Sendable {
@@ -73,6 +82,10 @@ public enum SwitcherStateMachine {
             return finish(&state)
         case .cancel:
             return cancel(&state)
+        case let .hover(index):
+            return hover(&state, index: index)
+        case let .click(index):
+            return click(&state, index: index)
         }
     }
 
@@ -128,6 +141,20 @@ public enum SwitcherStateMachine {
         state = SwitcherState()
         guard let chosen else { return [.dismiss] }
         return [.dismiss, .commit(chosen)]
+    }
+
+    /// 悬停只改写选中项；越界、空闲或已经选中同一项时不发射任何副作用。
+    static func hover(_ state: inout SwitcherState, index: Int) -> [SwitcherEffect] {
+        guard state.accepts(index), state.selection != index else { return [] }
+        state.selection = index
+        return [.select(index)]
+    }
+
+    /// 点击 = 选中该项 + 立即结束会话并提交。
+    static func click(_ state: inout SwitcherState, index: Int) -> [SwitcherEffect] {
+        guard state.accepts(index) else { return [] }
+        state.selection = index
+        return finish(&state)
     }
 
     static func cancel(_ state: inout SwitcherState) -> [SwitcherEffect] {

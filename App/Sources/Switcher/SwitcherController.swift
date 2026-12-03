@@ -6,11 +6,6 @@ import SwitcherCore
 /// 自身不做「该不该切换」的判断。
 @MainActor
 final class SwitcherController {
-    enum Scope {
-        case allApps
-        case frontApp
-    }
-
     /// 方案 2.7：按下后延迟约 100ms 再显示，快速点按不闪面板。
     static let revealDelay: TimeInterval = 0.1
 
@@ -29,6 +24,10 @@ final class SwitcherController {
     private var sameAppHotkeys: [UInt32] = []
     /// 本次会话已请求过缩略图的窗口，列表刷新后不重复抓。
     private var requestedThumbnails = Set<UInt32>()
+    /// 鼠标悬停防误触：面板出现时记下指针位置，指针真的动过才允许悬停改写选中项。
+    private var hoverGate = PointerHoverGate()
+    /// 正在处理一次悬停：期间产生的选中项变化不让网格自动滚动。
+    private var isHandlingHover = false
     private(set) var hotkeysFailed = false
     /// 没有辅助功能权限时按下热键：交给 AppDelegate 弹出引导。
     var onMissingAccessibility: (() -> Void)?
@@ -36,6 +35,8 @@ final class SwitcherController {
     init(store: WindowStore) {
         self.store = store
         self.focus = FocusService(thread: store.axThread)
+        model.onPointerHover = { [weak self] index in self?.pointerHovered(index) }
+        model.onPointerClick = { [weak self] index in self?.pointerClicked(index) }
     }
 
     // MARK: - 常驻热键
@@ -72,7 +73,7 @@ final class SwitcherController {
 
     // MARK: - 事件入口
 
-    private func trigger(_ direction: MoveDirection, scope: Scope) {
+    private func trigger(_ direction: MoveDirection, scope: SwitcherScope) {
         if !state.isActive {
             guard PermissionCenter.hasAccessibility else {
                 onMissingAccessibility?()
@@ -87,26 +88,59 @@ final class SwitcherController {
     }
 
     private func send(_ event: SwitcherEvent) {
+        if state.phase == .visible, Self.isKeyboardNavigation(event) {
+            hoverGate.reset(at: Self.pointerLocation())
+        }
         let effects = SwitcherStateMachine.reduce(&state, event)
         effects.forEach(perform)
+    }
+
+    private static func isKeyboardNavigation(_ event: SwitcherEvent) -> Bool {
+        switch event {
+        case .trigger, .move, .moveRow: return true
+        default: return false
+        }
     }
 
     private func perform(_ effect: SwitcherEffect) {
         switch effect {
         case .scheduleReveal: scheduleReveal()
         case .showPanel: showPanel()
-        case let .select(index): model.select(index)
+        case let .select(index): model.select(index, scrollsIntoView: !isHandlingHover)
         case .dismiss: endSession()
         case let .commit(index): commit(index)
         }
     }
 
+    // MARK: - 鼠标
+
+    /// 悬停：只在面板可见、且指针确实移动过时才交给状态机，避免静止指针抢走键盘初始选中项。
+    private func pointerHovered(_ index: Int) {
+        guard state.phase == .visible, hoverGate.accepts(Self.pointerLocation()) else { return }
+        isHandlingHover = true
+        send(.hover(index))
+        isHandlingHover = false
+    }
+
+    /// 点击是明确意图，不经过防误触闸门；面板可见时立即选中并切过去。
+    private func pointerClicked(_ index: Int) {
+        guard state.phase == .visible else { return }
+        send(.click(index))
+    }
+
+    private static func pointerLocation() -> PointerLocation {
+        let point = NSEvent.mouseLocation
+        return PointerLocation(x: Double(point.x), y: Double(point.y))
+    }
+
     // MARK: - 会话
 
-    private func beginSession(scope: Scope) {
+    private func beginSession(scope: SwitcherScope) {
         let options = filterOptions(scope: scope)
         let visible = SwitcherPanel.screenUnderMouse().visibleFrame
         requestedThumbnails = []
+        hoverGate.disarm()
+        model.setScope(scope)
         model.refreshAppearance()
         model.setAvailableScreenSize(
             PanelGeometry.Size(width: Double(visible.width), height: Double(visible.height))
@@ -124,12 +158,14 @@ final class SwitcherController {
         modifiers.stop()
         sessionHotkeys.forEach(hotkeys.unregister)
         sessionHotkeys = []
+        hoverGate.disarm()
         model.setPresented(false)
         panel.dismiss(after: SwitcherPanel.dismissDelay)
     }
 
     /// 先把透明窗口摆上来，下一轮 run loop 再让内容（玻璃）出现，走 materialize 过渡。
     private func showPanel() {
+        hoverGate.reset(at: Self.pointerLocation())
         panel.present(itemCount: model.items.count)
         DispatchQueue.main.async { [weak self] in
             // 这期间会话可能已经结束（松开 ⌥），那就不再显示。
@@ -152,7 +188,7 @@ final class SwitcherController {
         store.noteFocused(chosen.identity)
     }
 
-    private func filterOptions(scope: Scope) -> FilterOptions {
+    private func filterOptions(scope: SwitcherScope) -> FilterOptions {
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         return FilterOptions(
             ownPID: ProcessInfo.processInfo.processIdentifier,

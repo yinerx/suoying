@@ -2,15 +2,20 @@ import AppKit
 import SwitcherCore
 
 /// 菜单栏图标与菜单。MVP 的全部设置都在这里，不做单独的设置窗口。
+///
+/// 分四组：顶部状态（版本 + 呼出方式，热键失败时附告警）/ 行为与风格 / 权限与更新 / 退出。
+/// 每次打开菜单前（`menuWillOpen`）检查权限，缺权限时「权限与引导…」后附「（待授权）」。
 @MainActor
-final class StatusMenuController: NSObject {
-    private static let statusSymbolNames = ["rectangle.on.rectangle.angled", "rectangle.on.rectangle"]
+final class StatusMenuController: NSObject, NSMenuDelegate {
+    /// 自绘织梭图标失败时的回退。
+    private static let fallbackSymbolNames = ["rectangle.on.rectangle.angled", "rectangle.on.rectangle"]
 
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let onShowPermissions: () -> Void
     private let onSameAppHotkeyChanged: (Bool) -> Void
     private let onCheckForUpdates: () -> Void
     private var hotkeysFailed: Bool
+    private var permissionsItem: NSMenuItem?
 
     init(
         hotkeysFailed: Bool = false,
@@ -24,14 +29,23 @@ final class StatusMenuController: NSObject {
         self.onCheckForUpdates = onCheckForUpdates
         super.init()
         configureButton()
-        item.menu = makeMenu(hotkeysFailed: hotkeysFailed)
+        rebuildMenu()
     }
 
     func setHotkeysFailed(_ failed: Bool) {
         guard hotkeysFailed != failed else { return }
         hotkeysFailed = failed
-        item.menu = makeMenu(hotkeysFailed: failed)
+        rebuildMenu()
     }
+
+    // MARK: NSMenuDelegate
+
+    func menuWillOpen(_ menu: NSMenu) {
+        guard menu === item.menu else { return }
+        permissionsItem?.title = PermissionCenter.allGranted ? L10n.menuPermissions : L10n.menuPermissionsNeeded
+    }
+
+    // MARK: 图标
 
     private func configureButton() {
         guard let button = item.button else { return }
@@ -47,7 +61,8 @@ final class StatusMenuController: NSObject {
     }
 
     private static func makeStatusIcon() -> NSImage? {
-        for name in statusSymbolNames {
+        if let shuttle = StatusIcon.make() { return shuttle }
+        for name in fallbackSymbolNames {
             if let image = NSImage(systemSymbolName: name, accessibilityDescription: L10n.appName) {
                 return image
             }
@@ -55,27 +70,61 @@ final class StatusMenuController: NSObject {
         return nil
     }
 
+    // MARK: 菜单
+
+    private func rebuildMenu() {
+        let menu = makeMenu(hotkeysFailed: hotkeysFailed)
+        menu.delegate = self
+        item.menu = menu
+    }
+
     private func makeMenu(hotkeysFailed: Bool) -> NSMenu {
         let menu = NSMenu()
-        let hint = NSMenuItem(title: hotkeysFailed ? L10n.menuHotkeyFailed : L10n.menuHotkeyHint, action: nil, keyEquivalent: "")
-        hint.isEnabled = false
-        menu.addItem(hint)
+        addStatusSection(to: menu, hotkeysFailed: hotkeysFailed)
         menu.addItem(.separator())
+        addBehaviorSection(to: menu)
+        menu.addItem(.separator())
+        addMaintenanceSection(to: menu)
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: L10n.menuQuit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        return menu
+    }
+
+    /// 顶部状态：「梭影 0.0.5 · ⌥Tab 呼出」，热键注册失败时下方仍显示告警。
+    private func addStatusSection(to menu: NSMenu, hotkeysFailed: Bool) {
+        menu.addItem(info(L10n.menuSummary(Self.versionString)))
+        if hotkeysFailed {
+            menu.addItem(info(L10n.menuHotkeyFailed))
+        }
+    }
+
+    /// 行为与风格：列哪些窗口、同应用热键、面板风格。
+    private func addBehaviorSection(to menu: NSMenu) {
         menu.addItem(toggle(L10n.menuIncludeMinimized, #selector(toggleMinimized(_:)), Preferences.includeMinimized))
         menu.addItem(toggle(L10n.menuIncludeHidden, #selector(toggleHidden(_:)), Preferences.includeHiddenApps))
         menu.addItem(toggle(L10n.menuSameAppHotkey, #selector(toggleSameApp(_:)), Preferences.sameAppHotkeyEnabled))
-        menu.addItem(.separator())
         menu.addItem(panelStyleItem())
-        menu.addItem(.separator())
-        menu.addItem(action(L10n.menuPermissions, #selector(showPermissions)))
-        menu.addItem(.separator())
+    }
+
+    /// 权限与更新。
+    private func addMaintenanceSection(to menu: NSMenu) {
+        let permissions = action(L10n.menuPermissions, #selector(showPermissions))
+        permissionsItem = permissions
+        menu.addItem(permissions)
         menu.addItem(action(L10n.menuCheckForUpdates, #selector(checkForUpdates)))
         menu.addItem(toggle(
             L10n.menuAutoCheckUpdates, #selector(toggleAutoCheckUpdates(_:)), Preferences.automaticallyCheckForUpdates
         ))
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: L10n.menuQuit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        return menu
+    }
+
+    private static var versionString: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
+    }
+
+    private func info(_ title: String) -> NSMenuItem {
+        let menuItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        menuItem.isEnabled = false
+        return menuItem
     }
 
     /// 「面板风格」子菜单：液态玻璃 / 宣纸二选一，下次呼出面板时生效。

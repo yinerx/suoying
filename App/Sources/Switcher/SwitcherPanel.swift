@@ -41,6 +41,8 @@ final class SwitcherPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         animationBehavior = .none
+        // 卡片支持鼠标悬停选中与点击切换（悬停防误触见 SwitcherController.pointerHovered）。
+        acceptsMouseMovedEvents = true
         contentView = hosting
     }
 

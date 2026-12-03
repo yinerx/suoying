@@ -13,7 +13,12 @@ enum L10n {
     static var menuIncludeMinimized: String { tr("menu.includeMinimized", "包含已最小化的窗口") }
     static var menuIncludeHidden: String { tr("menu.includeHidden", "包含已隐藏应用的窗口") }
     static var menuSameAppHotkey: String { tr("menu.sameAppHotkey", "启用 ⌥` 切换同一应用的窗口") }
-    static var menuHotkeyHint: String { tr("menu.hotkeyHint", "按住 ⌥ 再按 Tab 呼出") }
+    /// 菜单顶部汇总行，如「梭影 0.0.5 · ⌥Tab 呼出」。
+    static func menuSummary(_ version: String) -> String {
+        String(format: tr("menu.summary", "梭影 %@ · ⌥Tab 呼出"), version)
+    }
+    /// 打开菜单时缺少权限，「权限与引导…」后附状态提示。
+    static var menuPermissionsNeeded: String { tr("menu.permissionsNeeded", "权限与引导…（待授权）") }
     static var menuPanelStyle: String { tr("menu.panelStyle", "面板风格") }
     static var menuPanelStyleGlass: String { tr("menu.panelStyle.glass", "液态玻璃") }
     static var menuPanelStylePaper: String { tr("menu.panelStyle.paper", "宣纸") }
@@ -24,7 +29,14 @@ enum L10n {
 
     // 切换器面板
     static var switcherEmpty: String { tr("switcher.empty", "当前桌面没有可切换的窗口") }
-    static var switcherHint: String { tr("switcher.hint", "松开 ⌥ 前往 · Tab / ← → 挑选 · Esc 作罢") }
+    /// 键帽化提示模板：`%1$@` = ⌥，`%2$@` = Tab，`%3$@` = 方向键（单行 ← →，多行 ↑ ↓ ← →），`%4$@` = Esc。
+    static var switcherHintNavigate: String {
+        tr("switcher.hint.navigate", "松开 %1$@ 前往 · %2$@ / %3$@ 挑选 · %4$@ 作罢")
+    }
+    /// 空状态提示模板：`%1$@` = ⌥，`%2$@` = Esc。
+    static var switcherHintEmpty: String { tr("switcher.hint.empty", "松开 %1$@ 或按 %2$@ 作罢") }
+    static var switcherScopeAll: String { tr("switcher.scope.all", "当前桌面全部窗口") }
+    static var switcherScopeFrontApp: String { tr("switcher.scope.frontApp", "同应用模式 (⌥`)") }
     static var switcherMinimized: String { tr("switcher.minimized", "已收起") }
 
     // 权限引导
@@ -42,13 +54,14 @@ enum L10n {
         tr("perm.screen.detail", "仅用于在本机生成窗口缩略图，画面不会保存或上传。未授权时只显示应用图标。")
     }
     static var permGranted: String { tr("perm.granted", "已授权") }
-    static var permMissing: String { tr("perm.missing", "未授权") }
+    static var permPending: String { tr("perm.pending", "待授权") }
     static var permRequest: String { tr("perm.request", "请求授权") }
     static var permOpenSettings: String { tr("perm.openSettings", "打开系统设置") }
     static var onboardingRelaunchHint: String {
         tr("onboarding.relaunchHint", "在系统设置里勾选后，若状态没有变化或缩略图仍为空，请重新启动梭影。")
     }
     static var onboardingRelaunch: String { tr("onboarding.relaunch", "重新启动梭影") }
+    static var onboardingReady: String { tr("onboarding.ready", "一切就绪，现在按住 ⌥ 再按 Tab 试试看") }
     static var onboardingDone: String { tr("onboarding.done", "完成") }
 
     // 检查更新

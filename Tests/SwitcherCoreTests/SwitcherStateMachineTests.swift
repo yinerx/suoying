@@ -105,4 +105,80 @@ final class SwitcherStateMachineTests: XCTestCase {
         XCTAssertEqual(send(.moveRow(.forward, columns: 5)), [.select(6)])
         XCTAssertEqual(send(.moveRow(.backward, columns: 5)), [.select(1)])
     }
+
+    // MARK: 鼠标悬停与点击
+
+    func testHoverSelectsValidIndexDuringSession() {
+        send(.trigger(direction: .forward, itemCount: 5, modifierHeld: true))
+        send(.revealDeadline)
+        XCTAssertEqual(send(.hover(3)), [.select(3)])
+        XCTAssertEqual(state.selection, 3)
+        XCTAssertEqual(state.phase, .visible, "悬停不结束会话")
+    }
+
+    func testHoverOnAlreadySelectedItemEmitsNothing() {
+        send(.trigger(direction: .forward, itemCount: 5, modifierHeld: true))
+        XCTAssertEqual(state.selection, 1)
+        XCTAssertEqual(send(.hover(1)), [])
+    }
+
+    func testHoverOutOfRangeIsIgnored() {
+        send(.trigger(direction: .forward, itemCount: 3, modifierHeld: true))
+        XCTAssertEqual(send(.hover(3)), [])
+        XCTAssertEqual(send(.hover(-1)), [])
+        XCTAssertEqual(state.selection, 1)
+    }
+
+    func testHoverThenReleaseCommitsHoveredItem() {
+        send(.trigger(direction: .forward, itemCount: 4, modifierHeld: true))
+        send(.revealDeadline)
+        send(.hover(3))
+        XCTAssertEqual(send(.modifierReleased), [.dismiss, .commit(3)])
+    }
+
+    func testKeyboardStillMovesFromHoveredItem() {
+        send(.trigger(direction: .forward, itemCount: 4, modifierHeld: true))
+        send(.hover(3))
+        XCTAssertEqual(send(.move(.forward)), [.select(0)])
+    }
+
+    func testClickCommitsImmediately() {
+        send(.trigger(direction: .forward, itemCount: 4, modifierHeld: true))
+        send(.revealDeadline)
+        XCTAssertEqual(send(.click(2)), [.dismiss, .commit(2)])
+        XCTAssertEqual(state, SwitcherState())
+        XCTAssertEqual(send(.modifierReleased), [], "点击已结束会话，之后松开 ⌥ 不会再切换")
+    }
+
+    func testClickOnCurrentSelectionAlsoCommits() {
+        send(.trigger(direction: .forward, itemCount: 4, modifierHeld: true))
+        XCTAssertEqual(send(.click(1)), [.dismiss, .commit(1)])
+    }
+
+    func testClickOutOfRangeIsIgnoredAndKeepsSession() {
+        send(.trigger(direction: .forward, itemCount: 2, modifierHeld: true))
+        XCTAssertEqual(send(.click(2)), [])
+        XCTAssertTrue(state.isActive)
+        XCTAssertEqual(state.selection, 1)
+    }
+
+    func testPointerEventsWhileIdleDoNothing() {
+        XCTAssertEqual(send(.hover(0)), [])
+        XCTAssertEqual(send(.click(0)), [])
+        XCTAssertEqual(state, SwitcherState())
+    }
+
+    func testPointerEventsOnEmptyListDoNothing() {
+        send(.trigger(direction: .forward, itemCount: 0, modifierHeld: true))
+        XCTAssertEqual(send(.hover(0)), [])
+        XCTAssertEqual(send(.click(0)), [])
+        XCTAssertTrue(state.isActive)
+    }
+
+    func testPointerRespectsShrunkListAfterItemsChanged() {
+        send(.trigger(direction: .forward, itemCount: 5, modifierHeld: true))
+        send(.itemsChanged(count: 2, selection: 1))
+        XCTAssertEqual(send(.hover(4)), [])
+        XCTAssertEqual(send(.click(0)), [.dismiss, .commit(0)])
+    }
 }

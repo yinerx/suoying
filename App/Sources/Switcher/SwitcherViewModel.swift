@@ -28,6 +28,15 @@ final class SwitcherViewModel: ObservableObject {
     @Published private(set) var isPresented = false
     /// 当前目标屏幕可见区域的宽高，供 SwiftUI 与 SwitcherPanel 共用同一份换行布局计算。
     @Published private(set) var availableScreenSize = PanelGeometry.Size(width: 1440, height: 900)
+    /// 本次会话的范围（全部窗口 / 同应用 ⌥`），朱批聚焦栏第二行据此显示模式说明。
+    @Published private(set) var scope = SwitcherScope.allApps
+
+    /// 鼠标交互回调，由 SwitcherController 接到状态机（悬停防误触也在控制器里把关）。
+    var onPointerHover: ((Int) -> Void)?
+    var onPointerClick: ((Int) -> Void)?
+
+    /// 最近一次选中项变化是否需要滚动到可见（在发布 `selection` 之前写入）。
+    private(set) var scrollsToSelection = true
 
     private var iconCache: [pid_t: NSImage] = [:]
 
@@ -35,8 +44,24 @@ final class SwitcherViewModel: ObservableObject {
         items = candidates.map(item)
     }
 
-    func select(_ index: Int?) {
+    /// - Parameter scrollsIntoView: 键盘挑选时网格滚动到选中行；鼠标悬停改写选中项时传 `false`，
+    ///   免得内容在指针下面滑走、又触发下一次悬停。
+    func select(_ index: Int?, scrollsIntoView: Bool = true) {
+        scrollsToSelection = scrollsIntoView
         selection = index
+    }
+
+    func setScope(_ newScope: SwitcherScope) {
+        guard scope != newScope else { return }
+        scope = newScope
+    }
+
+    func pointerHovered(_ index: Int) {
+        onPointerHover?(index)
+    }
+
+    func pointerClicked(_ index: Int) {
+        onPointerClick?(index)
     }
 
     func setPresented(_ presented: Bool) {

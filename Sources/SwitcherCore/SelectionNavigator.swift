@@ -22,6 +22,25 @@ public enum SelectionNavigator {
         return (current + delta + count) % count
     }
 
+    /// 多行网格里的行间上下移动：保持当前列，循环翻行，末行不足时落到末行最后一项。
+    /// 单行时保持当前位置不变，不干扰左右顺序循环。
+    public static func stepRow(
+        from current: Int?, count: Int, columns: Int, direction: MoveDirection
+    ) -> Int? {
+        guard count > 0 else { return nil }
+        guard let current, (0..<count).contains(current) else {
+            return direction == .forward ? 0 : count - 1
+        }
+        let stride = max(columns, 1)
+        let rowCount = (count + stride - 1) / stride
+        guard rowCount > 1 else { return current }
+        let row = current / stride
+        let column = current % stride
+        let delta = direction == .forward ? 1 : -1
+        let nextRow = (row + delta + rowCount) % rowCount
+        return min(nextRow * stride + column, count - 1)
+    }
+
     /// 列表在会话中途被刷新时，尽量保持选中同一扇窗口；它没了就停在原位置（夹在范围内）。
     public static func reconcile<ID: Equatable>(
         selectedID: ID?, previousIndex: Int?, newIDs: [ID]

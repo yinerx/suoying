@@ -98,4 +98,11 @@ final class SwitcherStateMachineTests: XCTestCase {
         send(.itemsChanged(count: 3, selection: nil))
         XCTAssertEqual(send(.move(.forward)), [.select(0)])
     }
+
+    func testMoveRowStepsBetweenWrappedRows() {
+        send(.trigger(direction: .forward, itemCount: 9, modifierHeld: true))
+        XCTAssertEqual(state.selection, 1)
+        XCTAssertEqual(send(.moveRow(.forward, columns: 5)), [.select(6)])
+        XCTAssertEqual(send(.moveRow(.backward, columns: 5)), [.select(1)])
+    }
 }

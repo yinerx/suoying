@@ -17,7 +17,7 @@ public enum PanelStyle: String, CaseIterable, Sendable {
 
 /// 面板底子的实际画法。
 public enum PanelSurface: Equatable, Sendable {
-    /// 没有整块背景；名签、「印」、提示条三类小玻璃浮在透明窗口里。
+    /// 浮光叠檐液态玻璃：整块暮色石英调玻璃托盘承托内容，卡片名签、「印」、聚焦条与提示条使用上层小玻璃。
     /// 「减少透明度」时仍是玻璃，由系统把玻璃变得更磨砂。
     case glass
     /// 不透明纸色整块底子，不用任何材质模糊。
@@ -64,12 +64,12 @@ public struct PanelAppearance: Equatable, Sendable {
         self.selectedLift = selectedLift
     }
 
-    /// 平常未选中卡片变淡到的程度。
-    public static let fadedOpacity = 0.72
+    /// 平常未选中卡片变淡到的程度（底层有托盘衬托，保持较高清晰度）。
+    public static let fadedOpacity = 0.86
     /// 不允许变淡时（减少透明度 / 增强对比度）未选中卡片的饱和度。
     public static let mutedSaturation = 0.5
-    public static let shrunkScale = 0.94
-    public static let liftDistance = 3.0
+    public static let shrunkScale = 0.955
+    public static let liftDistance = 5.0
 
     public static func resolve(
         style: PanelStyle, reduceTransparency: Bool, increaseContrast: Bool, reduceMotion: Bool

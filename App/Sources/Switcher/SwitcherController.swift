@@ -105,8 +105,12 @@ final class SwitcherController {
 
     private func beginSession(scope: Scope) {
         let options = filterOptions(scope: scope)
+        let visible = SwitcherPanel.screenUnderMouse().visibleFrame
         requestedThumbnails = []
         model.refreshAppearance()
+        model.setAvailableScreenSize(
+            PanelGeometry.Size(width: Double(visible.width), height: Double(visible.height))
+        )
         apply(store.cachedList(options: options))
         registerSessionHotkeys()
         modifiers.start { [weak self] in self?.send(.modifierReleased) }
@@ -198,14 +202,25 @@ final class SwitcherController {
             (kVK_Return, .confirm),
             (kVK_ANSI_KeypadEnter, .confirm)
         ]
-        let modifierSets = [HotkeyCenter.Combo.option, HotkeyCenter.Combo.optionShift]
         for (key, event) in bindings {
-            for mods in modifierSets {
-                let combo = HotkeyCenter.Combo(keyCode: UInt32(key), modifiers: mods)
-                if let id = hotkeys.register(combo, handler: { [weak self] in self?.send(event) }) {
-                    sessionHotkeys.append(id)
-                }
+            registerSessionKey(key) { [weak self] in self?.send(event) }
+        }
+        registerSessionKey(kVK_UpArrow) { [weak self] in self?.moveRow(.backward) }
+        registerSessionKey(kVK_DownArrow) { [weak self] in self?.moveRow(.forward) }
+    }
+
+    private func registerSessionKey(_ keyCode: Int, handler: @escaping HotkeyCenter.Handler) {
+        let modifierSets = [HotkeyCenter.Combo.option, HotkeyCenter.Combo.optionShift]
+        for mods in modifierSets {
+            let combo = HotkeyCenter.Combo(keyCode: UInt32(keyCode), modifiers: mods)
+            if let id = hotkeys.register(combo, handler: handler) {
+                sessionHotkeys.append(id)
             }
         }
+    }
+
+    private func moveRow(_ direction: MoveDirection) {
+        let columns = model.layout(using: SwitcherMetrics.geometry).columns
+        send(.moveRow(direction, columns: max(columns, 1)))
     }
 }

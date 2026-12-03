@@ -33,6 +33,21 @@ final class SelectionNavigatorTests: XCTestCase {
         XCTAssertEqual(SelectionNavigator.step(from: 9, count: 4, direction: .forward), 0)
     }
 
+    func testStepRowMovesVerticallyAndClampsIncompleteLastRow() {
+        // 9 items in 5 columns: row 0 = [0,1,2,3,4], row 1 = [5,6,7,8]
+        XCTAssertEqual(SelectionNavigator.stepRow(from: 1, count: 9, columns: 5, direction: .forward), 6)
+        XCTAssertEqual(SelectionNavigator.stepRow(from: 6, count: 9, columns: 5, direction: .forward), 1)
+        XCTAssertEqual(SelectionNavigator.stepRow(from: 4, count: 9, columns: 5, direction: .forward), 8)
+        XCTAssertEqual(SelectionNavigator.stepRow(from: 0, count: 9, columns: 5, direction: .backward), 5)
+        XCTAssertEqual(SelectionNavigator.stepRow(from: 4, count: 9, columns: 5, direction: .backward), 8)
+    }
+
+    func testStepRowStaysPutOnSingleRowAndHandlesEmpty() {
+        XCTAssertEqual(SelectionNavigator.stepRow(from: 2, count: 4, columns: 5, direction: .forward), 2)
+        XCTAssertEqual(SelectionNavigator.stepRow(from: 2, count: 4, columns: 5, direction: .backward), 2)
+        XCTAssertNil(SelectionNavigator.stepRow(from: 0, count: 0, columns: 5, direction: .forward))
+    }
+
     func testReconcileKeepsSameWindow() {
         XCTAssertEqual(SelectionNavigator.reconcile(selectedID: "b", previousIndex: 1, newIDs: ["x", "a", "b"]), 2)
     }

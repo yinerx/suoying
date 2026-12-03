@@ -17,10 +17,12 @@ final class SwitcherPanel: NSPanel {
     /// 收起前等玻璃 materialize 消失的时间，不短于 PanelMotion.presentationAnimation。
     static let dismissDelay: TimeInterval = 0.18
 
+    private let model: SwitcherViewModel
     private let hosting: NSHostingView<SwitcherView>
     private var pendingOrderOut: DispatchWorkItem?
 
     init(model: SwitcherViewModel) {
+        self.model = model
         let host = NSHostingView(rootView: SwitcherView(model: model))
         // 面板尺寸由 frame(itemCount:on:) 决定，不让 SwiftUI 反过来改窗口大小。
         host.sizingOptions = []
@@ -52,8 +54,11 @@ final class SwitcherPanel: NSPanel {
 
     func present(itemCount: Int) {
         cancelPendingOrderOut()
-        let screen = Self.screenUnderMouse()
-        setFrame(Self.frame(itemCount: itemCount, on: screen.visibleFrame), display: true)
+        let visible = Self.screenUnderMouse().visibleFrame
+        model.setAvailableScreenSize(
+            PanelGeometry.Size(width: Double(visible.width), height: Double(visible.height))
+        )
+        setFrame(Self.frame(itemCount: itemCount, on: visible), display: true)
         orderFrontRegardless()
         if Self.becomesKeyWindow && !isKeyWindow { makeKey() }
     }
@@ -72,11 +77,14 @@ final class SwitcherPanel: NSPanel {
     }
 
     static func frame(itemCount: Int, on visible: NSRect) -> NSRect {
-        let size = PanelGeometry.windowSize(
-            itemCount: itemCount, availableWidth: Double(visible.width), metrics: SwitcherMetrics.geometry
+        let layout = PanelGeometry.layout(
+            itemCount: itemCount,
+            availableWidth: Double(visible.width),
+            availableHeight: Double(visible.height),
+            metrics: SwitcherMetrics.geometry
         )
-        let width = CGFloat(size.width)
-        let height = CGFloat(size.height)
+        let width = CGFloat(layout.windowSize.width)
+        let height = CGFloat(layout.windowSize.height)
         return NSRect(
             x: visible.midX - width / 2,
             y: visible.midY - height / 2,

@@ -26,6 +26,8 @@ final class SwitcherViewModel: ObservableObject {
     /// 面板内容是否在场。窗口先 orderFront 再置 true，玻璃才有 materialize 出现的过程；
     /// 收起时先置 false，等消失动画结束再 orderOut（见 SwitcherPanel.dismiss(after:)）。
     @Published private(set) var isPresented = false
+    /// 当前目标屏幕可见区域的宽高，供 SwiftUI 与 SwitcherPanel 共用同一份换行布局计算。
+    @Published private(set) var availableScreenSize = PanelGeometry.Size(width: 1440, height: 900)
 
     private var iconCache: [pid_t: NSImage] = [:]
 
@@ -40,6 +42,21 @@ final class SwitcherViewModel: ObservableObject {
     func setPresented(_ presented: Bool) {
         guard isPresented != presented else { return }
         isPresented = presented
+    }
+
+    func setAvailableScreenSize(_ size: PanelGeometry.Size) {
+        guard availableScreenSize != size else { return }
+        availableScreenSize = size
+    }
+
+    /// 供视图与控制器共用的实时布局结果，始终与当前窗口列表数量一致。
+    func layout(using metrics: PanelGeometry.Metrics) -> PanelGeometry.Layout {
+        PanelGeometry.layout(
+            itemCount: items.count,
+            availableWidth: availableScreenSize.width,
+            availableHeight: availableScreenSize.height,
+            metrics: metrics
+        )
     }
 
     func setThumbnail(_ image: NSImage, for windowID: UInt32) {

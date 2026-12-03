@@ -30,6 +30,8 @@ public enum SwitcherEvent: Equatable, Sendable {
     case trigger(direction: MoveDirection, itemCount: Int, modifierHeld: Bool)
     /// 会话中的 Tab / ⇧Tab / ← / →。
     case move(MoveDirection)
+    /// 多行网格中的 ↑ / ↓ 行间移动。
+    case moveRow(MoveDirection, columns: Int)
     /// 显示延迟到期。
     case revealDeadline
     /// 会话中途窗口列表刷新了，`selection` 由 `SelectionNavigator.reconcile` 算好。
@@ -61,6 +63,8 @@ public enum SwitcherStateMachine {
             return trigger(&state, direction: direction, count: count, modifierHeld: held)
         case let .move(direction):
             return move(&state, direction: direction)
+        case let .moveRow(direction, columns):
+            return moveRow(&state, direction: direction, columns: columns)
         case .revealDeadline:
             return reveal(&state)
         case let .itemsChanged(count, selection):
@@ -89,6 +93,16 @@ public enum SwitcherStateMachine {
         guard state.isActive else { return [] }
         state.selection = SelectionNavigator.step(
             from: state.selection, count: state.itemCount, direction: direction
+        )
+        return [.select(state.selection)]
+    }
+
+    static func moveRow(
+        _ state: inout SwitcherState, direction: MoveDirection, columns: Int
+    ) -> [SwitcherEffect] {
+        guard state.isActive else { return [] }
+        state.selection = SelectionNavigator.stepRow(
+            from: state.selection, count: state.itemCount, columns: columns, direction: direction
         )
         return [.select(state.selection)]
     }

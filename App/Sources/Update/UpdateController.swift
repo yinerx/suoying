@@ -12,6 +12,8 @@ final class UpdateController {
 
     private let checker: UpdateChecker
     private let preparer: UpdatePackagePreparer
+    private let bundleURL: URL
+    private let bundleIdentifier: String?
     private let installedVersionCode: Int?
     private let installedVersionName: String
     private let progress = UpdateProgressWindow()
@@ -26,6 +28,8 @@ final class UpdateController {
         let fetcher = URLSessionUpdateFetcher()
         checker = UpdateChecker(fetcher: fetcher, userAgent: userAgent)
         preparer = UpdatePackagePreparer(downloader: fetcher, userAgent: userAgent)
+        bundleURL = bundle.bundleURL
+        bundleIdentifier = bundle.bundleIdentifier
         installedVersionCode = UpdateVersion.code(fromBundleVersion: info?["CFBundleVersion"] as? String)
         installedVersionName = versionName ?? "?"
     }
@@ -116,7 +120,7 @@ final class UpdateController {
         alert.messageText = L10n.updateAvailableTitle(manifest.versionName)
         alert.informativeText = L10n.updateAvailableMessage(installedVersionName)
         alert.accessoryView = Self.changelogView(manifest.changelog)
-        alert.addButton(withTitle: L10n.updateDownload)
+        alert.addButton(withTitle: L10n.updateAndRelaunch)
         alert.addButton(withTitle: L10n.updateLater)
         NSApp.activate()
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -138,10 +142,18 @@ final class UpdateController {
             let cancelled = Task.isCancelled
             progress.close()
             downloadTask = nil
-            if !cancelled {
+            if cancelled {
+                Self.cleanupWorkFolder(in: result)
+            } else {
                 handlePrepared(result, manifest: manifest)
             }
             busy = false
+        }
+    }
+
+    private static func cleanupWorkFolder(in result: Result<PreparedUpdate, Error>) {
+        if case .success(let prepared) = result {
+            try? FileManager.default.removeItem(at: prepared.workFolder)
         }
     }
 
@@ -154,20 +166,67 @@ final class UpdateController {
         }
     }
 
-    // MARK: 安装：在 Finder 中显示，由用户拖入「应用程序」替换
+    // MARK: 安装：替换当前 App 并重启，必要时退回访达手动安装
 
     private func presentInstall(_ prepared: PreparedUpdate, manifest: UpdateManifest) {
-        switch prepared.signature {
-        case .match:
-            offerReveal(prepared.appURL, title: L10n.updateReadyTitle(manifest.versionName),
-                        message: L10n.updateReadyMessage, style: .informational)
-        case .unverifiable:
-            offerReveal(prepared.appURL, title: L10n.updateUnverifiedTitle,
-                        message: L10n.updateUnverifiedMessage, style: .warning)
-        case .mismatch:
-            try? FileManager.default.removeItem(at: prepared.workFolder)
-            showAlert(L10n.updateSignatureMismatchTitle, L10n.updateSignatureMismatchMessage, style: .critical)
+        let decision = UpdateInstallPolicy.decide(
+            signature: prepared.signature,
+            currentBundleIdentifier: bundleIdentifier,
+            candidateBundleIdentifier: prepared.bundleIdentifier,
+            isTargetDirectoryWritable: isTargetDirectoryWritable()
+        )
+        switch decision {
+        case .replaceAndRelaunch:
+            performReplaceAndRelaunch(prepared, versionName: manifest.versionName)
+        case .fallbackToManualInstall(let reason):
+            offerManualInstall(prepared.appURL, versionName: manifest.versionName, reason: reason)
+        case .reject(let reason):
+            rejectInstall(prepared, reason: reason)
         }
+    }
+
+    private func isTargetDirectoryWritable() -> Bool {
+        let parent = bundleURL.deletingLastPathComponent()
+        return FileManager.default.isWritableFile(atPath: parent.path)
+    }
+
+    private func performReplaceAndRelaunch(_ prepared: PreparedUpdate, versionName: String) {
+        do {
+            try UpdateReplacer.scheduleReplaceAndRelaunch(
+                replacing: bundleURL,
+                with: prepared.appURL,
+                workFolder: prepared.workFolder
+            )
+            NSApp.terminate(nil)
+        } catch {
+            offerManualInstall(prepared.appURL, versionName: versionName, reason: .launcherFailed)
+        }
+    }
+
+    private func rejectInstall(_ prepared: PreparedUpdate, reason: UpdateInstallRejection) {
+        try? FileManager.default.removeItem(at: prepared.workFolder)
+        switch reason {
+        case .signatureMismatch:
+            showAlert(L10n.updateSignatureMismatchTitle, L10n.updateSignatureMismatchMessage, style: .critical)
+        case .bundleIdentifierMismatch:
+            showAlert(L10n.updateBundleIDMismatchTitle, L10n.updateBundleIDMismatchMessage, style: .critical)
+        }
+    }
+
+    private func offerManualInstall(_ appURL: URL, versionName: String, reason: ManualInstallReason) {
+        let message: String
+        switch reason {
+        case .targetDirectoryNotWritable:
+            message = L10n.updateManualInstallNotWritableMessage(bundleURL.deletingLastPathComponent().path)
+        case .launcherFailed:
+            message = L10n.updateManualInstallLaunchFailedMessage
+        }
+        offerReveal(
+            appURL,
+            title: L10n.updateManualInstallTitle(versionName),
+            message: message,
+            style: .warning
+        )
     }
 
     private func offerReveal(_ appURL: URL, title: String, message: String, style: NSAlert.Style) {

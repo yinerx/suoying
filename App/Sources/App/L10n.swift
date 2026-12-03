@@ -67,21 +67,35 @@ enum L10n {
         String(format: tr("update.available.message", "当前版本为 %@。以下是更新内容："), currentVersion)
     }
     static var updateNoChangelog: String { tr("update.noChangelog", "（暂无更新说明）") }
-    static var updateDownload: String { tr("update.action.download", "下载更新") }
+    static var updateAndRelaunch: String { tr("update.action.updateAndRelaunch", "更新并重启") }
     static var updateLater: String { tr("update.action.later", "以后再说") }
     static var updateCancel: String { tr("update.action.cancel", "取消") }
     static var updateOK: String { tr("update.action.ok", "好") }
-    static func updateReadyTitle(_ version: String) -> String {
-        String(format: tr("update.ready.title", "梭影 %@ 已准备好安装"), version)
+    static func updateManualInstallTitle(_ version: String) -> String {
+        String(format: tr("update.manualInstall.title", "梭影 %@ 无法自动替换，请手动安装"), version)
     }
-    static var updateReadyMessage: String {
-        tr("update.ready.message", "新版已下载并验证代码签名与当前应用一致。请在访达中将新的 Suoying.app 拖入「应用程序」文件夹替换旧版。")
+    static func updateManualInstallNotWritableMessage(_ directory: String) -> String {
+        String(
+            format: tr(
+                "update.manualInstall.notWritable",
+                "新版已下载并准备好，但当前应用所在目录（%@）没有写入权限，无法自动替换。请在访达中将新的 Suoying.app 手动替换到原应用位置。"
+            ),
+            directory
+        )
     }
-    static var updateUnverifiedTitle: String { tr("update.unverified.title", "无法校验，仅手动安装") }
-    static var updateUnverifiedMessage: String {
+    static var updateManualInstallLaunchFailedMessage: String {
         tr(
-            "update.unverified.message",
-            "当前运行的是临时（ad-hoc）签名或未签名的开发构建，没有稳定的签名身份，无法验证新包与当前应用是否来自同一开发者。请确认下载来源可信后，再手动拖入「应用程序」替换。"
+            "update.manualInstall.launchFailed",
+            "新版已下载并准备好，但无法启动自动替换流程，请手动安装。请在访达中将新的 Suoying.app 替换到原应用位置。"
+        )
+    }
+    static var updateBundleIDMismatchTitle: String {
+        tr("update.bundleIDMismatch.title", "应用标识不一致，已取消安装")
+    }
+    static var updateBundleIDMismatchMessage: String {
+        tr(
+            "update.bundleIDMismatch.message",
+            "下载的新版安装包的应用标识（Bundle Identifier）与当前应用不一致，不能自动替换。已删除下载的临时文件。"
         )
     }
     static var updateSignatureMismatchTitle: String {

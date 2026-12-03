@@ -32,7 +32,7 @@ public enum SignatureMismatch: Equatable, Sendable {
 public enum SignatureVerdict: Equatable, Sendable {
     /// 与当前运行的 App 是同一签名身份，可以覆盖安装。
     case match
-    /// 当前 App 是 ad-hoc 签名 / 未签名的开发构建，没有稳定身份可比，只能让用户自己决定、手动安装。
+    /// 当前 App 是 ad-hoc 签名或未签名的开发构建，没有稳定身份可比。
     case unverifiable
     case mismatch(SignatureMismatch)
 }

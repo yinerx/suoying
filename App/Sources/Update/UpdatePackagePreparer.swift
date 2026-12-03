@@ -6,6 +6,7 @@ import SwitcherCore
 struct PreparedUpdate: Sendable {
     let workFolder: URL
     let appURL: URL
+    let bundleIdentifier: String?
     let signature: SignatureVerdict
 }
 
@@ -20,8 +21,8 @@ enum UpdateInstallError: Error, Equatable {
     case fileSystem
 }
 
-/// 下载 `downloadUrl` → 校验 sha256（如有）→ 用 ditto 解压 → 找到 .app → 核对版本号 → 比对代码签名。
-/// 只准备好新版，不替换、不重启；安装由用户在 Finder 里拖入「应用程序」完成。
+/// 下载 `downloadUrl` → 校验 sha256（如有）→ 用 ditto 解压 → 找到 .app → 核对版本号并读取 Bundle ID → 比对代码签名。
+/// 准备好新包后，由 UpdateController 按策略安排自动替换并重启，或必要时退回访达手动安装。
 struct UpdatePackagePreparer: Sendable {
     let downloader: any UpdateFileDownloading
     let userAgent: String
@@ -46,10 +47,11 @@ struct UpdatePackagePreparer: Sendable {
         try? FileManager.default.removeItem(at: zipURL)
         try Task.checkCancellation()
         let appURL = try Self.locateApp(in: extracted)
-        try Self.verifyVersion(of: appURL, expected: manifest.versionCode)
+        let bundleIdentifier = try Self.verifyVersionAndReadBundleID(of: appURL, expected: manifest.versionCode)
         return PreparedUpdate(
             workFolder: folder,
             appURL: appURL,
+            bundleIdentifier: bundleIdentifier,
             signature: CodeSignatureInspector.compareWithRunningApp(candidate: appURL)
         )
     }
@@ -144,8 +146,8 @@ struct UpdatePackagePreparer: Sendable {
         return app
     }
 
-    /// 直接读 Info.plist（不用 `Bundle(url:)`，它会按路径缓存）。
-    private static func verifyVersion(of appURL: URL, expected: Int) throws {
+    /// 直接读 Info.plist（不用 `Bundle(url:)`，它会按路径缓存），核对版本号并返回 Bundle ID。
+    private static func verifyVersionAndReadBundleID(of appURL: URL, expected: Int) throws -> String? {
         let plistURL = appURL.appendingPathComponent("Contents/Info.plist")
         guard let data = try? Data(contentsOf: plistURL),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
@@ -153,5 +155,6 @@ struct UpdatePackagePreparer: Sendable {
         }
         let found = UpdateVersion.code(fromBundleVersion: plist["CFBundleVersion"] as? String)
         guard found == expected else { throw UpdateInstallError.versionMismatch(expected: expected, found: found) }
+        return plist["CFBundleIdentifier"] as? String
     }
 }

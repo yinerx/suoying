@@ -44,7 +44,7 @@ macOS 菜单栏小工具：按 `⌥Tab` 呼出横向缩略图切换器，只列�
   1. 先直接读取 `https://github.com/yinerx/suoying/releases/latest/download/latest.json`（跟随跳转）；
   2. 仅在网络异常、403 / 429 或 5xx 等可重试失败时，回退至 GitHub Release API（`api.github.com/repos/yinerx/suoying/releases/latest`）查找名为 `latest.json` 的附件再解析（绝不拿 `tag_name` 比版本）；403 / 429 时给出「换个网络或稍后再试」的中文提示；
   3. 只比较 `versionCode` 整数判断是否有新版，只从 `latest.json` 的 `downloadUrl`（强制 `https`）下载，所有请求均带 `User-Agent: Suoying/<versionName> (macOS)`；
-  4. 下载解压后校验可选 SHA-256、核对 `CFBundleVersion`，并用 `Security.framework` 公开 API 校验代码签名与当前运行的 App 一致；ad-hoc 开发的无证书构建自动降级提示「无法校验，仅手动安装」。通过后在访达中显示新版，由用户拖入「应用程序」替换。
+  4. 下载解压后校验可选 SHA-256、核对 `CFBundleVersion` 与 `CFBundleIdentifier`，并用 `Security.framework` 公开 API 比对代码签名。签名校验通过，或当前运行的是 ad-hoc / 未签名构建而无法比对签名身份时，会自动替换当前运行的 App 并重新打开；代码签名或应用标识不一致则拒绝安装并删除临时文件；目标所在目录不可写或无法启动替换脚本时，退回在访达中显示新版由用户手动安装。
 - **自动发版**：推 tag 时由 `.github/workflows/build.yml` 自动测试、构建、生成 `latest.json` 并通过 `gh release create` 创建 Release（挂载固定文件名的 `Suoying.zip` 与 `latest.json`）。完整发版步骤、`latest.json` 字段示例与测试清单见 [BUILD.md](BUILD.md#6-发版与-app-内检查更新)。
 
 ```json
@@ -77,7 +77,8 @@ Sources/SwitcherCore/    纯逻辑（只依赖 Foundation 与 Swift 标准库）
   UpdateManifest.swift     latest.json 解析与 https 下载地址校验
   UpdatePolicy.swift       版本整数比较、错误分类、回退策略、24h 调度、提示去重、SHA-256 校验
   UpdateChecker.swift      主源 / 备用 Release API 检查流程与请求头构造
-  CodeSignatureVerdict.swift 代码签名比对与 ad-hoc 降级裁决
+  CodeSignatureVerdict.swift 代码签名比对裁决
+  UpdateInstaller.swift    自动替换决策（签名 / Bundle ID / 目录可写）与替换脚本生成
 Tests/SwitcherCoreTests/ XCTest 单测
 App/
   Info.plist, Suoying.entitlements
@@ -86,7 +87,7 @@ App/
   Sources/Permissions/     权限检测与首启引导
   Sources/Core/            AX 封装、窗口枚举、WindowStore（缓存 + MRU + AXObserver）、聚焦、缩略图
   Sources/Switcher/        Carbon 热键、修饰键监听、控制器、面板、SwiftUI 视图
-  Sources/Update/          URLSession 网络层、更新控制器、下载解压准备、Security 签名检查、进度小窗
+  Sources/Update/          URLSession 网络层、更新控制器、下载解压准备、Security 签名检查、替换重启、进度小窗
 distribution/ExportOptions.plist   Developer ID 导出配置
 tools/make_icon.py                 占位图标生成脚本
 ```

@@ -77,7 +77,8 @@ xcodebuild test -project Suoying.xcodeproj -scheme Suoying -destination 'platfor
 - `UpdatePolicyTests`：`versionCode` 整数比较（`versionName` 不参与）、`CFBundleVersion` 解析、HTTP 状态码分类、可重试回退判定、双源均失败时的错误择优、24 小时频率与时钟回拨、自动提示去重、SHA-256 校验、User-Agent 非空与默认端点。
 - `UpdateCheckerTests`：主源成功不触发备用、所有请求携带 `User-Agent` / `Accept`、网络错误 / 403 / 429 / 5xx 触发备用读取 `latest.json` 附件、404 / 非法 JSON 不触发备用、双源限流、无清单附件报无法判断、全离线（全部使用 `FakeFetcher`，不发真实网络请求）。
 - `GitHubReleaseTests`：从备用 API 的 `assets` 精确匹配 `latest.json`、缺附件不按 `tag_name` 猜版本、非 https / 空地址报错、畸形 JSON。
-- `CodeSignatureVerdictTests`：同身份通过、当前为 ad-hoc / 未签名 / 无 Team ID 降级为「无法校验」、候选未签名 / ad-hoc / Bundle ID 不同 / Team ID 不同 / 未满足 designated requirement 均拒绝、降级时不触发 requirement 求值。
+- `CodeSignatureVerdictTests`：同身份通过、当前为 ad-hoc / 未签名 / 无 Team ID 判为「无法校验」、候选未签名 / ad-hoc / Bundle ID 不同 / Team ID 不同 / 未满足 designated requirement 均拒绝、无法校验时不触发 requirement 求值。
+- `UpdateInstallerTests`：自动替换决策（签名一致或 ad-hoc 无法校验均允许、签名不一致拒绝、Bundle ID 不一致或缺失拒绝、目录不可写退回访达手动安装）与替换脚本生成（含单引号及特殊字符路径的 shell 转义、等待 PID、备份与失败回滚、清除 quarantine 与重新打开）。
 
 > 在写代码的 Linux 机器上没有 Swift 工具链，**这些测试一次都没有运行过**。
 
@@ -166,7 +167,7 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
      2. 用 `git log` 提取自上一个 tag 以来的提交标题作为 `changelog`，并用 `jq` 生成 `dist/latest.json`（自动转义引号与换行）。
      3. 用 `gh release create` 创建 Release，挂载固定文件名的 `dist/Suoying.zip` 与 `dist/latest.json`。
 
-> **签名提示**：当前 CI 尚未配置 Developer ID 证书，构建产物为临时 ad-hoc 签名（每次构建签名身份都不同）。**要让新旧版本支持「签名一致后直接覆盖安装」，正式发版必须使用同一个 Developer ID Application 证书签名并公证**；接入点已标注在 `.github/workflows/build.yml` 注释中（不提交任何证书或密钥）。
+> **签名提示**：当前 CI 尚未配置 Developer ID 证书，构建产物为临时 ad-hoc 签名（每次构建签名身份都不同，更新时无法比对签名身份，自动替换重启后系统权限可能需要重新授权）。**正式发版建议使用同一个 Developer ID Application 证书签名并公证**，以启用严格的签名身份校验并保持权限稳定；接入点已标注在 `.github/workflows/build.yml` 注释中（不提交任何证书或密钥）。
 
 ### 6.2 `latest.json` 格式与示例
 
@@ -195,10 +196,10 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
   3. 遇到 HTTP 403 / 429 时给出可读中文提示（建议换个网络或稍后再试），不只显示状态码。
   4. 所有请求均携带非空 `User-Agent: Suoying/<versionName> (macOS)`；超时 15 秒。
 - **版本判断与下载**：严格只比较 `versionCode` 整数（`versionName` 不参与比较）；下载严格使用 `latest.json` 中的 `downloadUrl`（强制 `https`），不自行拼接地址。
-- **校验与安装**：下载到 `~/Library/Caches/io.github.yinerx.suoying/Updates/<versionCode>/`，校验可选 SHA-256，使用 `/usr/bin/ditto` 解压，核对解压出的 `Info.plist` 中 `CFBundleVersion` 与 `versionCode` 一致，再使用 `Security.framework` 公开 API（`SecCodeCopySelf`、`SecStaticCodeCreateWithPath`、`SecCodeCopySigningInformation`、`SecCodeCopyDesignatedRequirement`、`SecStaticCodeCheckValidity`）校验签名：
-  - **签名一致**：确认同一 Bundle ID、同一 Team ID，且通过全部架构与嵌套框架的严格校验并满足当前 App 的 designated requirement；随后在访达中显示新版 `Suoying.app`，由用户拖入「应用程序」替换（支持「在访达中显示并退出」）。
-  - **ad-hoc / 未签名开发构建**：当前运行版本无稳定签名身份，降级弹窗提示「无法校验，仅手动安装」并说明原因，不静默放行、不崩溃。
-  - **签名不一致或被篡改**：拒绝安装并自动删除下载的临时目录。
+- **校验与安装**：下载到 `~/Library/Caches/io.github.yinerx.suoying/Updates/<versionCode>/`，校验可选 SHA-256，使用 `/usr/bin/ditto` 解压，核对解压出的 `Info.plist` 中 `CFBundleVersion` 与 `versionCode` 一致、且 `CFBundleIdentifier` 与当前 App 一致，再使用 `Security.framework` 公开 API（`SecCodeCopySelf`、`SecStaticCodeCreateWithPath`、`SecCodeCopySigningInformation`、`SecCodeCopyDesignatedRequirement`、`SecStaticCodeCheckValidity`）比对签名：
+  - **校验通过或仅因 ad-hoc 无法比对签名身份**：在工作目录生成独立的 bash 安装脚本并通过 `nohup` 脱离当前进程运行，退出当前 App 后等待进程结束，将当前运行路径的 App 暂存为 `.old`、用 `/usr/bin/ditto` 拷贝新版到原路径（失败时把 `.old` 移回恢复）、成功后删除 `.old` 并执行 `/usr/bin/xattr -dr com.apple.quarantine`，最后用 `/usr/bin/open` 重新打开并清理临时工作目录。替换目标始终是当前运行 App 的实际路径（`Bundle.main.bundleURL`），不写死 `/Applications`。
+  - **签名不一致或应用标识不一致**：拒绝安装，自动删除下载的临时目录并弹窗提示原因。
+  - **目标所在目录不可写或启动替换脚本失败**：不崩溃，保留已解压的新版，退回访达手动安装弹窗（「无法自动替换，请手动安装」，提供「在访达中显示并退出」与「仅在访达中显示」）。
 
 ## 7. 手动测试清单（MVP）
 
@@ -263,10 +264,11 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
 - [ ] 点击「检查更新…」出现进度小窗「正在检查更新…」；检查中再次点击菜单不会并发重复发起请求。
 - [ ] 无可用新版（当前 `versionCode` ≥ 远端）时，弹出「已是最新版本」提示并显示当前版本号。
 - [ ] 无新发布（404）或断网时，弹出可读中文错误提示；遇到 403 / 429 限流时提示「请换个网络或稍后再试」而非仅显示数字状态码。
-- [ ] 发现新版（远端 `versionCode` > 当前）时，弹窗展示新版本名、当前版本名与可滚动更新说明，提供「下载更新」与「以后再说」。
-- [ ] 点击「下载更新」弹出进度小窗并支持「取消」；取消后不会继续弹窗或残留文件。
-- [ ] 在 ad-hoc 签名构建上完成下载后，明确提示「无法校验，仅手动安装」并说明原因，点击「在访达中显示并退出」可在访达中定位到解压出的 `Suoying.app` 并退出当前实例。
-- [ ] 在同一 Developer ID 签名构建上（配置证书后）：同签名新版提示已通过校验并可在访达中显示；不同 Team / 篡改包被拒绝并自动删除临时目录。
+- [ ] 发现新版（远端 `versionCode` > 当前）时，弹窗展示新版本名、当前版本名与可滚动更新说明，提供「更新并重启」与「以后再说」。
+- [ ] 点击「更新并重启」弹出进度小窗并支持「取消」；取消后不会继续弹窗或残留文件。
+- [ ] 在可写目录运行（不限于 `/Applications`）且签名校验通过，或仅因 ad-hoc 构建无法比对签名身份时：完成下载与校验后自动替换当前运行的 App 并重新打开，且清理临时工作目录。
+- [ ] 在同一 Developer ID 签名构建上（配置证书后）：同签名新版自动替换并重启；不同 Team、篡改包或 `CFBundleIdentifier` 不一致的新包被拒绝并自动删除临时目录。
+- [ ] 将 App 放到只读或无写入权限的目录运行并触发更新时：不崩溃，退回访达手动安装弹窗，点击「在访达中显示并退出」可在访达中定位到解压出的 `Suoying.app` 并退出当前实例。
 - [ ] 启动自动检查：开启开关且超过 24 小时（或把 `lastUpdateCheck` 调到 25 小时前）重启 App，约 30 秒后自动检查；断网时静默不弹窗；发现新版弹出一次并点「以后再说」后，再次重启不会对同一 `versionCode` 重复弹窗，但手动点「检查更新…」仍能看到新版。
 - [ ] 关闭「自动检查更新」后重启，等待 30 秒以上不会发起自动检查请求。
 

@@ -4,25 +4,55 @@ import SwitcherCore
 /// 菜单栏图标与菜单。MVP 的全部设置都在这里，不做单独的设置窗口。
 @MainActor
 final class StatusMenuController: NSObject {
+    private static let statusSymbolNames = ["rectangle.on.rectangle.angled", "rectangle.on.rectangle"]
+
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let onShowPermissions: () -> Void
     private let onSameAppHotkeyChanged: (Bool) -> Void
     private let onCheckForUpdates: () -> Void
+    private var hotkeysFailed: Bool
 
     init(
-        hotkeysFailed: Bool,
+        hotkeysFailed: Bool = false,
         onShowPermissions: @escaping () -> Void,
         onSameAppHotkeyChanged: @escaping (Bool) -> Void,
         onCheckForUpdates: @escaping () -> Void
     ) {
+        self.hotkeysFailed = hotkeysFailed
         self.onShowPermissions = onShowPermissions
         self.onSameAppHotkeyChanged = onSameAppHotkeyChanged
         self.onCheckForUpdates = onCheckForUpdates
         super.init()
-        item.button?.image = NSImage(
-            systemSymbolName: "rectangle.on.rectangle.angled", accessibilityDescription: L10n.appName
-        )
+        configureButton()
         item.menu = makeMenu(hotkeysFailed: hotkeysFailed)
+    }
+
+    func setHotkeysFailed(_ failed: Bool) {
+        guard hotkeysFailed != failed else { return }
+        hotkeysFailed = failed
+        item.menu = makeMenu(hotkeysFailed: failed)
+    }
+
+    private func configureButton() {
+        guard let button = item.button else { return }
+        if let image = Self.makeStatusIcon() {
+            image.isTemplate = true
+            button.image = image
+            button.title = ""
+        } else {
+            item.length = NSStatusItem.variableLength
+            button.image = nil
+            button.title = L10n.appName
+        }
+    }
+
+    private static func makeStatusIcon() -> NSImage? {
+        for name in statusSymbolNames {
+            if let image = NSImage(systemSymbolName: name, accessibilityDescription: L10n.appName) {
+                return image
+            }
+        }
+        return nil
     }
 
     private func makeMenu(hotkeysFailed: Bool) -> NSMenu {

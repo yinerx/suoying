@@ -59,12 +59,18 @@ jobs:
             -project Suoying.xcodeproj -scheme Suoying -destination 'platform=macOS' \
             -derivedDataPath build \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            ENABLE_HARDENED_RUNTIME=NO \
             | tail -n 60
 
       # 正式签名接入点（未来配置 Developer ID 后替换下面的 ad-hoc 构建）：
       # 1. 在临时钥匙串导入 Developer ID Application 证书；
-      # 2. 用 xcodebuild archive + xcodebuild -exportArchive（distribution/ExportOptions.plist）导出；
+      # 2. 用 xcodebuild archive + xcodebuild -exportArchive（distribution/ExportOptions.plist）导出
+      #    （保留 project.yml Release 里的 ENABLE_HARDENED_RUNTIME: YES 以满足公证要求）；
       # 3. 对打包出的 ZIP 运行 xcrun notarytool submit --wait，再对 .app 运行 xcrun stapler staple 后重新打包 ZIP。
+      #
+      # 当前 ad-hoc 签名没有 Team ID：如果同时开启 Hardened Runtime，macOS 的 Library Validation
+      # 会在 dyld 阶段拒绝加载内嵌的 ad-hoc SwitcherCore.framework，导致 App 启动即退。
+      # 因此 ad-hoc 构建必须关闭 Hardened Runtime，同时关闭 Xcode 默认注入的 get-task-allow。
       - name: Build Release (ad-hoc signed)
         run: |
           set -o pipefail
@@ -72,6 +78,7 @@ jobs:
             -project Suoying.xcodeproj -scheme Suoying -configuration Release \
             -derivedDataPath build \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            ENABLE_HARDENED_RUNTIME=NO CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
             | tail -n 40
 
       - name: Package Suoying.app
@@ -83,7 +90,14 @@ jobs:
           test -d "$APP"
           test -f "$PLIST"
           plutil -p "$PLIST" | grep -E 'CFBundleShortVersionString|CFBundleVersion|LSMinimumSystemVersion' || true
-          codesign -dv "$APP" 2>&1 | head -5 || true
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          CODESIGN_INFO=$(codesign -dv "$APP" 2>&1)
+          printf '%s\n' "$CODESIGN_INFO"
+          if grep -q 'Signature=adhoc' <<< "$CODESIGN_INFO" \
+             && grep -Eq 'flags=.*runtime' <<< "$CODESIGN_INFO"; then
+            echo "::error::ad-hoc 签名携带了 Hardened Runtime（runtime 标志），内嵌 SwitcherCore.framework 会在 dyld 阶段因 Library Validation 失败。"
+            exit 1
+          fi
           mkdir -p dist
           ditto -c -k --sequesterRsrc --keepParent "$APP" dist/Suoying.zip
           shasum -a 256 dist/Suoying.zip | tee dist/Suoying.zip.sha256

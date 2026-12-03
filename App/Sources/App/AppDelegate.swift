@@ -24,15 +24,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Preferences.registerDefaults()
-        store.start()
-        switcher.onMissingAccessibility = { [weak self] in self?.onboarding.show() }
-        switcher.installHotkeys()
         statusMenu = StatusMenuController(
-            hotkeysFailed: switcher.hotkeysFailed,
             onShowPermissions: { [weak self] in self?.onboarding.show() },
             onSameAppHotkeyChanged: { [weak self] enabled in self?.switcher.setSameAppHotkey(enabled: enabled) },
             onCheckForUpdates: { [weak self] in self?.updater.checkManually() }
         )
+        store.start()
+        switcher.onMissingAccessibility = { [weak self] in self?.onboarding.show() }
+        switcher.installHotkeys()
+        statusMenu?.setHotkeysFailed(switcher.hotkeysFailed)
         showOnboardingIfNeeded()
         updater.startAutomaticChecks()
     }

@@ -42,11 +42,14 @@ open build/Build/Products/Debug/Suoying.app
 
 ```bash
 xcodebuild -project Suoying.xcodeproj -scheme Suoying -configuration Debug \
-  -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
+  -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+  ENABLE_HARDENED_RUNTIME=NO build
 open build/Build/Products/Debug/Suoying.app
 ```
 
-注意：ad-hoc 签名每次编译后签名都会变，系统可能认为是「另一个 App」，需要在系统设置里把旧条目删掉（`−` 按钮）再重新授权。
+注意：
+- ad-hoc 签名没有 Team ID，必须关闭 Hardened Runtime（`ENABLE_HARDENED_RUNTIME=NO`）；否则 macOS 的 Library Validation 会在 `dyld` 阶段拒绝加载内嵌的 `SwitcherCore.framework`，导致 App 无法启动。
+- ad-hoc 签名每次编译后签名都会变，系统可能认为是「另一个 App」，需要在系统设置里把旧条目删掉（`−` 按钮）再重新授权。
 
 App 是菜单栏 App（`LSUIElement`），启动后没有 Dock 图标，只在菜单栏出现一个叠放窗口的图标。
 

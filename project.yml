@@ -56,17 +56,23 @@ targets:
       base:
         PRODUCT_NAME: Suoying
         PRODUCT_BUNDLE_IDENTIFIER: io.github.yinerx.suoying
-        MARKETING_VERSION: "0.0.2"
-        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "0.0.3"
+        CURRENT_PROJECT_VERSION: "3"
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/Suoying.entitlements
-        # 公证要求开启 Hardened Runtime；本 App 不需要任何运行时例外。
-        ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Automatic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         COMBINE_HIDPI_IMAGES: YES
         # Developer ID 签名在导出归档时完成（distribution/ExportOptions.plist，见 BUILD.md），
         # 这里不写死证书，没有证书的机器也能编 Debug / Release。
+      configs:
+        Debug:
+          # 本地无证书 ad-hoc 调试时若开启 Hardened Runtime，Library Validation 会拒绝内嵌的 ad-hoc SwitcherCore.framework。
+          ENABLE_HARDENED_RUNTIME: NO
+        Release:
+          # 公证要求开启 Hardened Runtime（配合 Developer ID 证书使用）；
+          # CI 无证书 ad-hoc 构建通过命令行显式传 ENABLE_HARDENED_RUNTIME=NO 覆盖。
+          ENABLE_HARDENED_RUNTIME: YES
 
 schemes:
   Suoying:

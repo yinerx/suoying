@@ -8,9 +8,10 @@ final class OnboardingWindowController {
 
     func show() {
         if window == nil { window = makeWindow() }
-        NSApp.activate()
         window?.center()
+        NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+        window?.orderFrontRegardless()
     }
 
     func close() {

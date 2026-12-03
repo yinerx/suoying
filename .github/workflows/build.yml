@@ -196,7 +196,7 @@ jobs:
 
           {
             printf '%s\n\n' "$CHANGELOG"
-            printf '---\n'
+            printf -- '---\n'
             printf 'SHA-256 (`Suoying.zip`): `%s`\n' "$SHA256"
             printf '\n> 注意：当前 CI 构建为临时（ad-hoc）签名，每次构建签名身份不同；尚未配置 Developer ID 签名与公证，App 内更新会提示「无法校验，仅手动安装」。\n'
           } > dist/release-notes.md

@@ -1,11 +1,13 @@
 import AppKit
 import CoreGraphics
 
-/// 检测「松开 ⌥」。Carbon 热键只有按下事件，没有修饰键松开事件，所以要另外监听。
+/// 检测「松开 ⌘」的兜底监听。
 ///
-/// 两路并用（坑清单 14：修饰键事件会丢）：
-/// 1. NSEvent 全局 + 本地 flagsChanged 监听（只读，需要辅助功能权限），反应快；
-/// 2. 会话期间每 30ms 轮询一次硬件修饰键状态，兜底丢事件的情况。
+/// 正常情况下 `HotkeyCenter` 的 `CGEventTap` 会第一时间收到 `flagsChanged`；
+/// 但 Secure Input 切换或极少数系统丢事件时，`flagsChanged` 可能缺失（坑清单 14），
+/// 所以会话期间仍保留两路兜底：
+/// 1. NSEvent 全局 + 本地 flagsChanged 监听，反应快；
+/// 2. 每 30ms 轮询一次系统合成后的硬件修饰键状态，防止面板卡住不关。
 @MainActor
 final class ModifierWatcher {
     private var globalMonitor: Any?
@@ -13,9 +15,9 @@ final class ModifierWatcher {
     private var pollTimer: Timer?
     private var onRelease: (() -> Void)?
 
-    /// 当前 ⌥ 是否按着（读系统合成后的修饰键状态，公开 API）。
-    static var isOptionHeld: Bool {
-        CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)
+    /// 当前 ⌘ 是否按着（读系统合成后的修饰键状态，公开 API）。
+    static var isCommandHeld: Bool {
+        CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand)
     }
 
     func start(onRelease: @escaping () -> Void) {
@@ -45,7 +47,7 @@ final class ModifierWatcher {
     }
 
     private func check() {
-        guard let onRelease, !Self.isOptionHeld else { return }
+        guard let onRelease, !Self.isCommandHeld else { return }
         stop()
         onRelease()
     }

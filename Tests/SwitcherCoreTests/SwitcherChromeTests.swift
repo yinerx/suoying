@@ -33,15 +33,15 @@ final class SwitcherChromeTests: XCTestCase {
     }
 
     func testSingleRowShowsOnlyHorizontalArrows() {
-        XCTAssertEqual(SwitcherHint.keys(for: .navigate, rowCount: 1), ["⌥", "Tab", "← →", "Esc"])
+        XCTAssertEqual(SwitcherHint.keys(for: .navigate, rowCount: 1), ["⌘", "Tab", "← →", "Esc"])
     }
 
     func testMultipleRowsAlsoShowVerticalArrows() {
-        XCTAssertEqual(SwitcherHint.keys(for: .navigate, rowCount: 2), ["⌥", "Tab", "↑ ↓ ← →", "Esc"])
+        XCTAssertEqual(SwitcherHint.keys(for: .navigate, rowCount: 2), ["⌘", "Tab", "↑ ↓ ← →", "Esc"])
     }
 
     func testEmptyStateOnlyOffersClosing() {
-        XCTAssertEqual(SwitcherHint.keys(for: .closeOnly, rowCount: 0), ["⌥", "Esc"])
+        XCTAssertEqual(SwitcherHint.keys(for: .closeOnly, rowCount: 0), ["⌘", "Esc"])
     }
 
     // MARK: 模板拆分
@@ -49,10 +49,10 @@ final class SwitcherChromeTests: XCTestCase {
     func testChineseNavigateTemplateSplitsIntoTextAndKeycaps() {
         let tokens = KeycapTemplate.tokens(
             "松开 %1$@ 前往 · %2$@ / %3$@ 挑选 · %4$@ 作罢",
-            keys: ["⌥", "Tab", "← →", "Esc"]
+            keys: ["⌘", "Tab", "← →", "Esc"]
         )
         XCTAssertEqual(tokens, [
-            .text("松开"), .key("⌥"), .text("前往 ·"), .key("Tab"), .text("/"),
+            .text("松开"), .key("⌘"), .text("前往 ·"), .key("Tab"), .text("/"),
             .key("← →"), .text("挑选 ·"), .key("Esc"), .text("作罢")
         ])
     }
@@ -63,8 +63,8 @@ final class SwitcherChromeTests: XCTestCase {
     }
 
     func testSequentialPlaceholders() {
-        let tokens = KeycapTemplate.tokens("Release %@ or press %@ to close", keys: ["⌥", "Esc"])
-        XCTAssertEqual(tokens, [.text("Release"), .key("⌥"), .text("or press"), .key("Esc"), .text("to close")])
+        let tokens = KeycapTemplate.tokens("Release %@ or press %@ to close", keys: ["⌘", "Esc"])
+        XCTAssertEqual(tokens, [.text("Release"), .key("⌘"), .text("or press"), .key("Esc"), .text("to close")])
     }
 
     func testMissingKeysAndStrayPercentSignsAreHarmless() {
@@ -74,8 +74,8 @@ final class SwitcherChromeTests: XCTestCase {
     }
 
     func testPlainTextJoinsTokensForVoiceOver() {
-        let tokens: [HintToken] = [.text("松开"), .key("⌥"), .text("或按"), .key("Esc"), .text("作罢")]
-        XCTAssertEqual(KeycapTemplate.plainText(tokens), "松开 ⌥ 或按 Esc 作罢")
+        let tokens: [HintToken] = [.text("松开"), .key("⌘"), .text("或按"), .key("Esc"), .text("作罢")]
+        XCTAssertEqual(KeycapTemplate.plainText(tokens), "松开 ⌘ 或按 Esc 作罢")
     }
 
     func testTrimmingSpaces() {

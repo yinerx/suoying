@@ -3,12 +3,12 @@ public struct FilterOptions: Equatable, Sendable {
     public var ownPID: Int32
     public var includeMinimized: Bool
     public var includeHiddenApps: Bool
-    /// 非 nil 时只保留这个进程的窗口（同应用切换 ⌥`）。
+    /// 非 nil 时只保留这个进程的窗口（同应用切换 ⌘`）。
     public var restrictToPID: Int32?
 
     public init(
         ownPID: Int32, includeMinimized: Bool = true,
-        includeHiddenApps: Bool = false, restrictToPID: Int32? = nil
+        includeHiddenApps: Bool = true, restrictToPID: Int32? = nil
     ) {
         self.ownPID = ownPID
         self.includeMinimized = includeMinimized

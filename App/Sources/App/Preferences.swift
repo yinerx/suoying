@@ -19,7 +19,7 @@ enum Preferences {
     static func registerDefaults() {
         defaults.register(defaults: [
             Key.includeMinimized: true,
-            Key.includeHiddenApps: false,
+            Key.includeHiddenApps: true,
             Key.sameAppHotkey: true,
             Key.onboardingShown: false,
             Key.panelStyle: PanelStyle.defaultStyle.rawValue,
@@ -37,7 +37,7 @@ enum Preferences {
         set { defaults.set(newValue, forKey: Key.includeHiddenApps) }
     }
 
-    /// ⌥` 在美式键盘上是输入重音符的死键，注册成热键后就打不出来了，所以给个开关。
+    /// ⌘` 会接管系统原生的同应用切窗快捷键，所以给个开关让用户按需启用。
     static var sameAppHotkeyEnabled: Bool {
         get { defaults.bool(forKey: Key.sameAppHotkey) }
         set { defaults.set(newValue, forKey: Key.sameAppHotkey) }

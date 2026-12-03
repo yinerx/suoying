@@ -10,6 +10,11 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private let monitor = PermissionMonitor()
 
+    var onAccessibilityChanged: ((Bool) -> Void)? {
+        get { monitor.onAccessibilityChanged }
+        set { monitor.onAccessibilityChanged = newValue }
+    }
+
     func show() {
         if window == nil { window = makeWindow() }
         monitor.start()

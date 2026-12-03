@@ -3,8 +3,8 @@
 "menu.permissions" = "Permissions & Setup…";
 "menu.includeMinimized" = "Include Minimized Windows";
 "menu.includeHidden" = "Include Windows of Hidden Apps";
-"menu.sameAppHotkey" = "Enable ⌥` to Cycle Windows of the Same App";
-"menu.summary" = "Suoying %@ · ⌥Tab to Open";
+"menu.sameAppHotkey" = "Enable ⌘` to Cycle Windows of the Same App";
+"menu.summary" = "Suoying %@ · ⌘Tab to Open";
 "menu.permissionsNeeded" = "Permissions & Setup… (Action Needed)";
 "menu.panelStyle" = "Panel Style";
 "menu.panelStyle.glass" = "Liquid Glass";
@@ -12,12 +12,12 @@
 "menu.checkForUpdates" = "Check for Updates…";
 "menu.autoCheckUpdates" = "Automatically Check for Updates";
 "menu.quit" = "Quit Suoying";
-"menu.hotkeyFailed" = "⚠︎ Could not register hotkey (maybe taken by another app)";
+"menu.hotkeyFailed" = "⚠︎ Hotkey listener inactive (check Accessibility permission or relaunch)";
 "switcher.empty" = "No windows to switch to on this desktop";
 "switcher.hint.navigate" = "Release %1$@ to go · %2$@ / %3$@ to pick · %4$@ to cancel";
 "switcher.hint.empty" = "Release %1$@ or press %2$@ to close";
 "switcher.scope.all" = "All Windows on Desktop";
-"switcher.scope.frontApp" = "Same App (⌥`)";
+"switcher.scope.frontApp" = "Same App (⌘`)";
 "switcher.minimized" = "Minimized";
 "onboarding.windowTitle" = "Suoying · Permissions";
 "onboarding.title" = "Welcome to Suoying";
@@ -32,7 +32,7 @@
 "perm.openSettings" = "Open System Settings";
 "onboarding.relaunchHint" = "If the status does not update after you enable it in System Settings, or thumbnails stay empty, relaunch Suoying.";
 "onboarding.relaunch" = "Relaunch Suoying";
-"onboarding.ready" = "All set — hold ⌥ and press Tab to try it.";
+"onboarding.ready" = "All set — hold ⌘ and press Tab to try it.";
 "onboarding.done" = "Done";
 "update.checking" = "Checking for updates…";
 "update.downloading" = "Downloading Suoying %@…";

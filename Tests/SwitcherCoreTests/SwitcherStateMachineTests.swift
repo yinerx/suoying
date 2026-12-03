@@ -58,7 +58,7 @@ final class SwitcherStateMachineTests: XCTestCase {
         send(.trigger(direction: .forward, itemCount: 3, modifierHeld: true))
         send(.revealDeadline)
         XCTAssertEqual(send(.cancel), [.dismiss])
-        XCTAssertEqual(send(.modifierReleased), [], "Esc 之后再松开 ⌥ 不应聚焦任何窗口")
+        XCTAssertEqual(send(.modifierReleased), [], "Esc 之后再松开 ⌘ 不应聚焦任何窗口")
     }
 
     func testEnterConfirms() {
@@ -147,7 +147,7 @@ final class SwitcherStateMachineTests: XCTestCase {
         send(.revealDeadline)
         XCTAssertEqual(send(.click(2)), [.dismiss, .commit(2)])
         XCTAssertEqual(state, SwitcherState())
-        XCTAssertEqual(send(.modifierReleased), [], "点击已结束会话，之后松开 ⌥ 不会再切换")
+        XCTAssertEqual(send(.modifierReleased), [], "点击已结束会话，之后松开 ⌘ 不会再切换")
     }
 
     func testClickOnCurrentSelectionAlsoCommits() {

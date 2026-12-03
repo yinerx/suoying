@@ -12,6 +12,7 @@ final class PermissionMonitor: ObservableObject {
     @Published private(set) var screenRecording = PermissionCenter.hasScreenRecording
 
     private var timer: Timer?
+    var onAccessibilityChanged: ((Bool) -> Void)?
 
     var allGranted: Bool { accessibility && screenRecording }
     var isPolling: Bool { timer != nil }
@@ -35,7 +36,10 @@ final class PermissionMonitor: ObservableObject {
     func refresh() {
         let ax = PermissionCenter.hasAccessibility
         let screen = PermissionCenter.hasScreenRecording
-        if accessibility != ax { accessibility = ax }
+        if accessibility != ax {
+            accessibility = ax
+            onAccessibilityChanged?(ax)
+        }
         if screenRecording != screen { screenRecording = screen }
     }
 }

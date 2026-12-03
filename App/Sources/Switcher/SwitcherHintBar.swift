@@ -32,7 +32,7 @@ struct KeycapHintBar: View {
     }
 }
 
-/// 紧凑的微键帽胶囊，如 `⌥`、`Tab`、`← →`、`Esc`。
+/// 紧凑的微键帽胶囊，如 `⌘`、`Tab`、`← →`、`Esc`。
 struct Keycap: View {
     let label: String
     let palette: InkPalette

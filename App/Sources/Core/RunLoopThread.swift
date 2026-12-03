@@ -6,10 +6,10 @@ final class RunLoopThread: Thread {
     private var runLoop: CFRunLoop?
     private let started = DispatchSemaphore(value: 0)
 
-    init(name: String) {
+    init(name: String, qualityOfService: QualityOfService = .userInitiated) {
         super.init()
         self.name = name
-        self.qualityOfService = .userInitiated
+        self.qualityOfService = qualityOfService
     }
 
     /// 启动并等到 RunLoop 就绪。
@@ -37,10 +37,12 @@ final class RunLoopThread: Thread {
     func addSource(_ source: CFRunLoopSource) {
         guard let runLoop else { return }
         CFRunLoopAddSource(runLoop, source, .defaultMode)
+        CFRunLoopWakeUp(runLoop)
     }
 
     func removeSource(_ source: CFRunLoopSource) {
         guard let runLoop else { return }
         CFRunLoopRemoveSource(runLoop, source, .defaultMode)
+        CFRunLoopWakeUp(runLoop)
     }
 }

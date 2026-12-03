@@ -12,10 +12,10 @@ enum L10n {
     static var menuPermissions: String { tr("menu.permissions", "权限与引导…") }
     static var menuIncludeMinimized: String { tr("menu.includeMinimized", "包含已最小化的窗口") }
     static var menuIncludeHidden: String { tr("menu.includeHidden", "包含已隐藏应用的窗口") }
-    static var menuSameAppHotkey: String { tr("menu.sameAppHotkey", "启用 ⌥` 切换同一应用的窗口") }
-    /// 菜单顶部汇总行，如「梭影 0.0.5 · ⌥Tab 呼出」。
+    static var menuSameAppHotkey: String { tr("menu.sameAppHotkey", "启用 ⌘` 切换同一应用的窗口") }
+    /// 菜单顶部汇总行，如「梭影 0.0.5 · ⌘Tab 呼出」。
     static func menuSummary(_ version: String) -> String {
-        String(format: tr("menu.summary", "梭影 %@ · ⌥Tab 呼出"), version)
+        String(format: tr("menu.summary", "梭影 %@ · ⌘Tab 呼出"), version)
     }
     /// 打开菜单时缺少权限，「权限与引导…」后附状态提示。
     static var menuPermissionsNeeded: String { tr("menu.permissionsNeeded", "权限与引导…（待授权）") }
@@ -25,18 +25,18 @@ enum L10n {
     static var menuCheckForUpdates: String { tr("menu.checkForUpdates", "检查更新…") }
     static var menuAutoCheckUpdates: String { tr("menu.autoCheckUpdates", "自动检查更新") }
     static var menuQuit: String { tr("menu.quit", "退出梭影") }
-    static var menuHotkeyFailed: String { tr("menu.hotkeyFailed", "⚠︎ 快捷键注册失败（可能被其他应用占用）") }
+    static var menuHotkeyFailed: String { tr("menu.hotkeyFailed", "⚠︎ 快捷键监听未生效（请检查辅助功能权限或重启梭影）") }
 
     // 切换器面板
     static var switcherEmpty: String { tr("switcher.empty", "当前桌面没有可切换的窗口") }
-    /// 键帽化提示模板：`%1$@` = ⌥，`%2$@` = Tab，`%3$@` = 方向键（单行 ← →，多行 ↑ ↓ ← →），`%4$@` = Esc。
+    /// 键帽化提示模板：`%1$@` = ⌘，`%2$@` = Tab，`%3$@` = 方向键（单行 ← →，多行 ↑ ↓ ← →），`%4$@` = Esc。
     static var switcherHintNavigate: String {
         tr("switcher.hint.navigate", "松开 %1$@ 前往 · %2$@ / %3$@ 挑选 · %4$@ 作罢")
     }
-    /// 空状态提示模板：`%1$@` = ⌥，`%2$@` = Esc。
+    /// 空状态提示模板：`%1$@` = ⌘，`%2$@` = Esc。
     static var switcherHintEmpty: String { tr("switcher.hint.empty", "松开 %1$@ 或按 %2$@ 作罢") }
     static var switcherScopeAll: String { tr("switcher.scope.all", "当前桌面全部窗口") }
-    static var switcherScopeFrontApp: String { tr("switcher.scope.frontApp", "同应用模式 (⌥`)") }
+    static var switcherScopeFrontApp: String { tr("switcher.scope.frontApp", "同应用模式 (⌘`)") }
     static var switcherMinimized: String { tr("switcher.minimized", "已收起") }
 
     // 权限引导
@@ -61,7 +61,7 @@ enum L10n {
         tr("onboarding.relaunchHint", "在系统设置里勾选后，若状态没有变化或缩略图仍为空，请重新启动梭影。")
     }
     static var onboardingRelaunch: String { tr("onboarding.relaunch", "重新启动梭影") }
-    static var onboardingReady: String { tr("onboarding.ready", "一切就绪，现在按住 ⌥ 再按 Tab 试试看") }
+    static var onboardingReady: String { tr("onboarding.ready", "一切就绪，现在按住 ⌘ 再按 Tab 试试看") }
     static var onboardingDone: String { tr("onboarding.done", "完成") }
 
     // 检查更新

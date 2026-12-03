@@ -2,15 +2,15 @@ import AppKit
 import SwiftUI
 import SwitcherCore
 
-/// 非激活浮动面板（方案 2.7）：不抢前台 App 的激活状态，键盘操作全部由 Carbon 热键处理。
+/// 非激活浮动面板（方案 2.7）：不抢前台 App 的激活状态，键盘操作全部由全局 `CGEventTap` 处理。
 /// 出现在鼠标所在的屏幕中央。窗口本身完全透明，四周留透明边（见 PanelGeometry）。
 @MainActor
 final class SwitcherPanel: NSPanel {
     // MARK: key 窗口策略（集中在这一处，便于回退）
     //
     // 玻璃在非 key 窗口里会呈现非激活外观（更灰、更平），所以让面板成为 key 窗口。
-    // `.nonactivatingPanel` 保证成为 key 时不激活本 App；松开 ⌥ 仍由 ModifierWatcher
-    // 的本地监听 + 轮询检测。
+    // `.nonactivatingPanel` 保证成为 key 时不激活本 App；松开 ⌘ 由 EventTap 与
+    // ModifierWatcher 的本地监听 + 轮询共同检测。
     // 回退：把下面改成 false 即可——canBecomeKey、present 里的 makeKey、keyDown 吞键都只读它。
     static let becomesKeyWindow = true
 

@@ -50,7 +50,6 @@ targets:
       - target: SwitcherCore
         embed: true
       - sdk: ScreenCaptureKit.framework
-      - sdk: Carbon.framework
       - sdk: Security.framework
     settings:
       base:

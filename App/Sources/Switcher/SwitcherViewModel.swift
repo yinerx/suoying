@@ -28,7 +28,7 @@ final class SwitcherViewModel: ObservableObject {
     @Published private(set) var isPresented = false
     /// 当前目标屏幕可见区域的宽高，供 SwiftUI 与 SwitcherPanel 共用同一份换行布局计算。
     @Published private(set) var availableScreenSize = PanelGeometry.Size(width: 1440, height: 900)
-    /// 本次会话的范围（全部窗口 / 同应用 ⌥`），朱批聚焦栏第二行据此显示模式说明。
+    /// 本次会话的范围（全部窗口 / 同应用 ⌘`），朱批聚焦栏第二行据此显示模式说明。
     @Published private(set) var scope = SwitcherScope.allApps
 
     /// 鼠标交互回调，由 SwitcherController 接到状态机（悬停防误触也在控制器里把关）。

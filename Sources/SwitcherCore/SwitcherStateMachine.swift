@@ -1,10 +1,10 @@
 /// 切换器的按键状态机：纯函数，输入事件，输出要执行的副作用。
-/// 平台层（Carbon 热键、修饰键监听、计时器）只负责把系统事件翻译成 `SwitcherEvent`，
+/// 平台层（CGEventTap 热键、修饰键监听、计时器）只负责把系统事件翻译成 `SwitcherEvent`，
 /// 再执行返回的 `SwitcherEffect`，自身不做判断。
 public enum SwitcherPhase: Equatable, Sendable {
     /// 没有会话。
     case idle
-    /// 已按下 ⌥Tab，但面板还没显示（等约 100ms，快速点按不闪面板）。
+    /// 已按下 ⌘Tab，但面板还没显示（等约 100ms，快速点按不闪面板）。
     case pending
     /// 面板已显示。
     case visible
@@ -30,7 +30,7 @@ public struct SwitcherState: Equatable, Sendable {
 }
 
 public enum SwitcherEvent: Equatable, Sendable {
-    /// 热键触发（⌥Tab / ⌥⇧Tab / ⌥`）。`modifierHeld == false` 表示热键事件晚到、
+    /// 热键触发（⌘Tab / ⌘⇧Tab / ⌘`）。`modifierHeld == false` 表示热键事件晚到、
     /// 修饰键其实已经松开了。
     case trigger(direction: MoveDirection, itemCount: Int, modifierHeld: Bool)
     /// 会话中的 Tab / ⇧Tab / ← / →。
@@ -41,7 +41,7 @@ public enum SwitcherEvent: Equatable, Sendable {
     case revealDeadline
     /// 会话中途窗口列表刷新了，`selection` 由 `SelectionNavigator.reconcile` 算好。
     case itemsChanged(count: Int, selection: Int?)
-    /// 松开 ⌥。
+    /// 松开 ⌘。
     case modifierReleased
     /// 按 Enter。
     case confirm

@@ -14,35 +14,40 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let onShowPermissions: () -> Void
     private let onSameAppHotkeyChanged: (Bool) -> Void
     private let onCheckForUpdates: () -> Void
+    private let onMenuWillOpen: () -> Void
     private var hotkeysFailed: Bool
+    private var hotkeyFailedItem: NSMenuItem?
     private var permissionsItem: NSMenuItem?
 
     init(
         hotkeysFailed: Bool = false,
         onShowPermissions: @escaping () -> Void,
         onSameAppHotkeyChanged: @escaping (Bool) -> Void,
-        onCheckForUpdates: @escaping () -> Void
+        onCheckForUpdates: @escaping () -> Void,
+        onMenuWillOpen: @escaping () -> Void = {}
     ) {
         self.hotkeysFailed = hotkeysFailed
         self.onShowPermissions = onShowPermissions
         self.onSameAppHotkeyChanged = onSameAppHotkeyChanged
         self.onCheckForUpdates = onCheckForUpdates
+        self.onMenuWillOpen = onMenuWillOpen
         super.init()
         configureButton()
         rebuildMenu()
     }
 
     func setHotkeysFailed(_ failed: Bool) {
-        guard hotkeysFailed != failed else { return }
         hotkeysFailed = failed
-        rebuildMenu()
+        hotkeyFailedItem?.isHidden = !failed
     }
 
     // MARK: NSMenuDelegate
 
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === item.menu else { return }
+        onMenuWillOpen()
         permissionsItem?.title = PermissionCenter.allGranted ? L10n.menuPermissions : L10n.menuPermissionsNeeded
+        hotkeyFailedItem?.isHidden = !hotkeysFailed
     }
 
     // MARK: 图标
@@ -90,12 +95,13 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         return menu
     }
 
-    /// 顶部状态：「梭影 0.0.5 · ⌥Tab 呼出」，热键注册失败时下方仍显示告警。
+    /// 顶部状态：「梭影 0.0.5 · ⌘Tab 呼出」，热键监听失败时下方仍显示告警。
     private func addStatusSection(to menu: NSMenu, hotkeysFailed: Bool) {
         menu.addItem(info(L10n.menuSummary(Self.versionString)))
-        if hotkeysFailed {
-            menu.addItem(info(L10n.menuHotkeyFailed))
-        }
+        let failedItem = info(L10n.menuHotkeyFailed)
+        failedItem.isHidden = !hotkeysFailed
+        hotkeyFailedItem = failedItem
+        menu.addItem(failedItem)
     }
 
     /// 行为与风格：列哪些窗口、同应用热键、面板风格。

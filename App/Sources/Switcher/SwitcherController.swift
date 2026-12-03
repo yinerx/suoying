@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import SwitcherCore
 
 /// 把系统事件翻译成 `SwitcherEvent`，交给纯函数状态机，再执行返回的副作用。
@@ -18,72 +17,85 @@ final class SwitcherController {
     private lazy var panel = SwitcherPanel(model: model)
 
     private var state = SwitcherState()
+    private var activeGeneration: UInt64 = 0
     private var candidates: [WindowCandidate] = []
     private var revealWork: DispatchWorkItem?
-    private var sessionHotkeys: [UInt32] = []
-    private var sameAppHotkeys: [UInt32] = []
     /// 本次会话已请求过缩略图的窗口，列表刷新后不重复抓。
     private var requestedThumbnails = Set<UInt32>()
     /// 鼠标悬停防误触：面板出现时记下指针位置，指针真的动过才允许悬停改写选中项。
     private var hoverGate = PointerHoverGate()
     /// 正在处理一次悬停：期间产生的选中项变化不让网格自动滚动。
     private var isHandlingHover = false
+    /// 已有辅助功能权限、但 `CGEventTap` 仍未能建立时为 true（通常需要重启梭影）。
     private(set) var hotkeysFailed = false
-    /// 没有辅助功能权限时按下热键：交给 AppDelegate 弹出引导。
-    var onMissingAccessibility: (() -> Void)?
 
     init(store: WindowStore) {
         self.store = store
         self.focus = FocusService(thread: store.axThread)
+        hotkeys.onAction = { [weak self] action, generation in
+            self?.handleHotkeyAction(action, generation: generation)
+        }
         model.onPointerHover = { [weak self] index in self?.pointerHovered(index) }
         model.onPointerClick = { [weak self] index in self?.pointerClicked(index) }
     }
 
-    // MARK: - 常驻热键
+    // MARK: - 全局热键
 
-    func installHotkeys() {
-        let tab = UInt32(kVK_Tab)
-        let ids = [
-            hotkeys.register(.init(keyCode: tab, modifiers: HotkeyCenter.Combo.option)) { [weak self] in
-                self?.trigger(.forward, scope: .allApps)
-            },
-            hotkeys.register(.init(keyCode: tab, modifiers: HotkeyCenter.Combo.optionShift)) { [weak self] in
-                self?.trigger(.backward, scope: .allApps)
-            }
-        ]
-        hotkeysFailed = ids.contains(nil)
-        setSameAppHotkey(enabled: Preferences.sameAppHotkeyEnabled)
+    /// 确保全局 `CGEventTap` 与当前辅助功能权限状态同步。
+    /// 缺少辅助功能权限时不报「快捷键失败」，避免与「权限与引导…（待授权）」重复误导。
+    @discardableResult
+    func ensureHotkeysInstalled() -> Bool {
+        guard PermissionCenter.hasAccessibility else {
+            hotkeys.stop()
+            hotkeysFailed = false
+            return false
+        }
+        let started = hotkeys.start(sameAppHotkeyEnabled: Preferences.sameAppHotkeyEnabled)
+        hotkeysFailed = !started
+        return started
     }
 
-    /// ⌥` / ⌥⇧`：只切换前台应用的窗口。
+    /// ⌘` / ⌘⇧`：只切换前台应用的窗口。
     func setSameAppHotkey(enabled: Bool) {
-        sameAppHotkeys.forEach(hotkeys.unregister)
-        sameAppHotkeys = []
-        guard enabled else { return }
-        let grave = UInt32(kVK_ANSI_Grave)
-        sameAppHotkeys = [
-            hotkeys.register(.init(keyCode: grave, modifiers: HotkeyCenter.Combo.option)) { [weak self] in
-                self?.trigger(.forward, scope: .frontApp)
-            },
-            hotkeys.register(.init(keyCode: grave, modifiers: HotkeyCenter.Combo.optionShift)) { [weak self] in
-                self?.trigger(.backward, scope: .frontApp)
-            }
-        ].compactMap { $0 }
+        hotkeys.setSameAppHotkey(enabled: enabled)
     }
 
     // MARK: - 事件入口
 
-    private func trigger(_ direction: MoveDirection, scope: SwitcherScope) {
+    private func handleHotkeyAction(_ action: KeyEventAction, generation: UInt64) {
+        switch action {
+        case let .trigger(direction, scope):
+            trigger(direction, scope: scope, generation: generation)
+        case let .move(direction):
+            guard state.isActive, generation == activeGeneration else { return }
+            send(.move(direction))
+        case let .moveRow(direction):
+            guard state.isActive, generation == activeGeneration else { return }
+            moveRow(direction)
+        case .confirm:
+            guard state.isActive, generation == activeGeneration else { return }
+            send(.confirm)
+        case .cancel:
+            guard state.isActive, generation == activeGeneration else { return }
+            send(.cancel)
+        case .modifierReleased:
+            guard state.isActive, generation == activeGeneration else { return }
+            send(.modifierReleased)
+        }
+    }
+
+    private func trigger(_ direction: MoveDirection, scope: SwitcherScope, generation: UInt64) {
         if !state.isActive {
-            guard PermissionCenter.hasAccessibility else {
-                onMissingAccessibility?()
-                return
-            }
+            // 会话编号从 1 起单调递增，已结束会话的残留 trigger 不能重新开会话。
+            guard generation > activeGeneration else { return }
+            activeGeneration = generation
             beginSession(scope: scope)
+        } else if generation != activeGeneration {
+            return
         }
         send(.trigger(
             direction: direction, itemCount: candidates.count,
-            modifierHeld: ModifierWatcher.isOptionHeld
+            modifierHeld: ModifierWatcher.isCommandHeld
         ))
     }
 
@@ -146,7 +158,6 @@ final class SwitcherController {
             PanelGeometry.Size(width: Double(visible.width), height: Double(visible.height))
         )
         apply(store.cachedList(options: options))
-        registerSessionHotkeys()
         modifiers.start { [weak self] in self?.send(.modifierReleased) }
         // 缓存可能旧了：后台重新枚举一次，回来后保持选中同一扇窗口。
         store.refresh(options: options) { [weak self] fresh in self?.replace(with: fresh) }
@@ -156,8 +167,7 @@ final class SwitcherController {
         revealWork?.cancel()
         revealWork = nil
         modifiers.stop()
-        sessionHotkeys.forEach(hotkeys.unregister)
-        sessionHotkeys = []
+        hotkeys.endSession(generation: activeGeneration)
         hoverGate.disarm()
         model.setPresented(false)
         panel.dismiss(after: SwitcherPanel.dismissDelay)
@@ -168,7 +178,7 @@ final class SwitcherController {
         hoverGate.reset(at: Self.pointerLocation())
         panel.present(itemCount: model.items.count)
         DispatchQueue.main.async { [weak self] in
-            // 这期间会话可能已经结束（松开 ⌥），那就不再显示。
+            // 这期间会话可能已经结束（松开 ⌘），那就不再显示。
             guard let self, self.state.phase == .visible else { return }
             self.model.setPresented(true)
         }
@@ -225,33 +235,6 @@ final class SwitcherController {
         }
         thumbnails.refresh(windowIDs: ids) { [weak self] id, image in
             self?.model.setThumbnail(image, for: id)
-        }
-    }
-
-    // MARK: - 会话期间的临时热键（被系统吞掉，不会传给前台 App）
-
-    private func registerSessionHotkeys() {
-        let bindings: [(Int, SwitcherEvent)] = [
-            (kVK_LeftArrow, .move(.backward)),
-            (kVK_RightArrow, .move(.forward)),
-            (kVK_Escape, .cancel),
-            (kVK_Return, .confirm),
-            (kVK_ANSI_KeypadEnter, .confirm)
-        ]
-        for (key, event) in bindings {
-            registerSessionKey(key) { [weak self] in self?.send(event) }
-        }
-        registerSessionKey(kVK_UpArrow) { [weak self] in self?.moveRow(.backward) }
-        registerSessionKey(kVK_DownArrow) { [weak self] in self?.moveRow(.forward) }
-    }
-
-    private func registerSessionKey(_ keyCode: Int, handler: @escaping HotkeyCenter.Handler) {
-        let modifierSets = [HotkeyCenter.Combo.option, HotkeyCenter.Combo.optionShift]
-        for mods in modifierSets {
-            let combo = HotkeyCenter.Combo(keyCode: UInt32(keyCode), modifiers: mods)
-            if let id = hotkeys.register(combo, handler: handler) {
-                sessionHotkeys.append(id)
-            }
         }
     }
 

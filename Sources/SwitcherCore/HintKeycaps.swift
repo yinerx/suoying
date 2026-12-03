@@ -11,13 +11,13 @@ public enum HintToken: Equatable, Sendable {
 public enum SwitcherHint {
     /// 提示条用哪一句模板。
     public enum Kind: Equatable, Sendable {
-        /// 有窗口可选：松开 ⌥ 前往 · Tab / 方向键挑选 · Esc 作罢。
+        /// 有窗口可选：松开 ⌘ 前往 · Tab / 方向键挑选 · Esc 作罢。
         case navigate
         /// 空列表：只提示怎么关掉面板，不再提示挑选不存在的窗口。
         case closeOnly
     }
 
-    public static let optionKey = "⌥"
+    public static let commandKey = "⌘"
     public static let tabKey = "Tab"
     public static let escapeKey = "Esc"
     public static let horizontalArrows = "← →"
@@ -33,14 +33,14 @@ public enum SwitcherHint {
     }
 
     /// 与模板占位符一一对应的键帽文字。
-    /// - `.navigate`：`%1$@` = ⌥，`%2$@` = Tab，`%3$@` = 方向键，`%4$@` = Esc。
-    /// - `.closeOnly`：`%1$@` = ⌥，`%2$@` = Esc。
+    /// - `.navigate`：`%1$@` = ⌘，`%2$@` = Tab，`%3$@` = 方向键，`%4$@` = Esc。
+    /// - `.closeOnly`：`%1$@` = ⌘，`%2$@` = Esc。
     public static func keys(for kind: Kind, rowCount: Int) -> [String] {
         switch kind {
         case .navigate:
-            return [optionKey, tabKey, arrowKeys(rowCount: rowCount), escapeKey]
+            return [commandKey, tabKey, arrowKeys(rowCount: rowCount), escapeKey]
         case .closeOnly:
-            return [optionKey, escapeKey]
+            return [commandKey, escapeKey]
         }
     }
 }

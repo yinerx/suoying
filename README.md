@@ -1,6 +1,6 @@
 # 梭影 Suoying
 
-macOS 菜单栏小工具：按 `⌥Tab` 呼出多行大缩略图切换器，只列当前桌面（Space）的窗口，松开 `⌥`（或直接点击卡片）切过去。
+macOS 菜单栏小工具：按 `⌘Tab` 呼出多行大缩略图切换器，只列当前桌面（Space）的窗口，松开 `⌘`（或直接点击卡片）切过去。
 
 > 这是 MVP（对应 `../switcher-dock-plan.md` 第 0 节第 4 条、1.1 节 MVP 行、5.2 节第 1–3 周的切换器部分）。
 > 构建、运行、权限、签名公证和手动测试清单见 [BUILD.md](BUILD.md)。
@@ -10,10 +10,10 @@ macOS 菜单栏小工具：按 `⌥Tab` 呼出多行大缩略图切换器，只�
 - **名字**：梭影（Suoying）。「梭」是织布的梭子，在经线间来回穿行；「影」是窗口的影子（缩略图）。合起来是「在窗口之间来回穿梭」。英文界面用拼音 Suoying。上线前请自行做商标检索。
 - **图标**：宣纸色圆角方底上，三块错位叠放的墨色半透明窗格；一枚朱砂红织梭从左下斜穿到右上，梭身中间留一个穿线孔。占位图由 `tools/make_icon.py`（Pillow）程序化生成，可直接替换 `App/Resources/Assets.xcassets/AppIcon.appiconset` 里的 PNG。菜单栏图标是同一母题的 18pt 单色模板图（`App/Sources/App/StatusIcon.swift` 用 `NSBezierPath` 矢量绘制「叠窗 + 斜穿织梭」，随菜单栏明暗自动反色；绘制失败时回退 SF Symbol `rectangle.on.rectangle.angled`）。
 - **界面风格「宣纸与朱砂」· 方案 C「画卷朱批」（沉浸大预览 + 零冗余分工）**：整个界面只有朱砂红一个强调色，每样信息只出现一次——
-  - **顶部朱批聚焦栏**：贴着托盘顶边的全宽编辑栏（不套玻璃胶囊），左侧 30pt 应用图标；中间第一行是当前窗口的**完整标题**（13.5pt 半粗，已收起的窗口后面跟一枚「已收起」轻胶囊），第二行是「应用名 · 模式说明」（`⌥Tab` 显示「当前桌面全部窗口」，`` ⌥` `` 用朱砂强调「同应用模式 (`` ⌥` ``)」）；右侧是朱砂印章序号牌 `02 / 07`（两位补零、等宽数字）。下方一道两端渐隐的细墨线。
+  - **顶部朱批聚焦栏**：贴着托盘顶边的全宽编辑栏（不套玻璃胶囊），左侧 30pt 应用图标；中间第一行是当前窗口的**完整标题**（13.5pt 半粗，已收起的窗口后面跟一枚「已收起」轻胶囊），第二行是「应用名 · 模式说明」（`⌘Tab` 显示「当前桌面全部窗口」，`` ⌘` `` 用朱砂强调「同应用模式 (`` ⌘` ``)」）；右侧是朱砂印章序号牌 `02 / 07`（两位补零、等宽数字）。下方一道两端渐隐的细墨线。
   - **大缩略图卡片**（216 × 178pt，其中缩略图 216 × 138）：应用图标收进缩略图**内部左下角**（22pt 图标 + 圆角暗衬底），卡片下方**只写单行窗口标题**（中间省略），不再重复应用名；已收起的窗口缩略图降饱和（0.28），右上角叠「已收起」暗胶囊微标；异步截图到达时轻柔淡入（0.15 秒）。
   - **选中母题统一为朱砂短横印**：两种面板风格下，选中卡片底部都有一道 28 × 3pt 的朱砂短横印；选中缩略图抬起 5pt、放大 1.02、2pt 朱砂描边 + 柔和朱砂阴影；未选中卡片略缩小（0.97）并轻微变淡。
-  - **底部键帽提示**：「松开 `⌥` 前往 · `Tab` / `← →` 挑选 · `Esc` 作罢」，按键画成微型键帽胶囊；卡片多于一行时方向键自动变成 `↑ ↓ ← →`。没有可切换窗口时，空状态是「朱砂小竖线 + 衬线文案」，提示改为「松开 `⌥` 或按 `Esc` 作罢」。
+  - **底部键帽提示**：「松开 `⌘` 前往 · `Tab` / `← →` 挑选 · `Esc` 作罢」，按键画成微型键帽胶囊；卡片多于一行时方向键自动变成 `↑ ↓ ← →`。没有可切换窗口时，空状态是「朱砂小竖线 + 衬线文案」，提示改为「松开 `⌘` 或按 `Esc` 作罢」。
   - 多行时末行居中；超出屏幕高度时网格纵向滚动，上下边缘只在那一侧还有内容时柔和渐隐 14pt。
 - **面板风格（菜单栏 → 面板风格）**：
   - **液态玻璃**（默认）：底层只有一整块 `.glassEffect(.regular.tint(...))` 圆角 30pt 托盘，**随系统浅色 / 深色自适应**——浅色为「清透素绢暖白玻」（暖宣纸色 0.68 染色 + 明亮定向高光边 + 松烟墨字），深色为「中性松烟墨玻」（中性暖墨 0.62 染色、不偏蓝 + 柔和亮边 + 浅白字）。托盘内的聚焦栏、卡片、提示条都是内容层，**不再叠小玻璃**（没有玻璃叠玻璃，也不会在滚动时与上下元素粘连）。托盘出现 / 消失走 `.materialize`。
@@ -30,24 +30,24 @@ macOS 菜单栏小工具：按 `⌥Tab` 呼出多行大缩略图切换器，只�
 
 | 按键 | 作用 |
 | --- | --- |
-| `⌥Tab` / `⌥⇧Tab` | 呼出（正向 / 反向）；按住 `⌥` 时继续按则前后移动，循环 |
-| `⌥←` / `⌥→` | 会话中前后移动 |
-| 松开 `⌥` 或 `⌥↩` | 聚焦选中的窗口 |
-| `⌥↑` / `⌥↓` | 多行时上下切行 |
-| `⌥Esc` | 取消 |
-| `` ⌥` `` / `` ⌥⇧` `` | 只在前台应用的窗口之间切换（菜单里可关，见 BUILD.md 关于死键的说明） |
+| `⌘Tab` / `⌘⇧Tab` | 呼出（正向 / 反向）；按住 `⌘` 时继续按则前后移动，循环 |
+| `⌘←` / `⌘→` | 会话中前后移动 |
+| 松开 `⌘` 或 `⌘↩` | 聚焦选中的窗口 |
+| `⌘↑` / `⌘↓` | 多行时上下切行 |
+| `⌘Esc` | 取消 |
+| `` ⌘` `` / `` ⌘⇧` `` | 只在前台应用的窗口之间切换（菜单里可关） |
 
-不接管系统 `⌘Tab`。
+通过公开 API `CGEvent.tapCreate` 接管 `⌘Tab` 与 `` ⌘` ``；会话期间会拦截其余未绑定的 `⌘ + 键`（如 `⌘Q` / `⌘W` / `⌘H`），防止穿透误操作前台应用。在密码框等触发系统安全输入（Secure Input）的场景下，macOS 会屏蔽第三方事件拦截，此时 `⌘Tab` 自然回退到系统原生切换器。
 
-**鼠标**（按住 `⌥` 期间）：
+**鼠标**（按住 `⌘` 期间）：
 
 - **点击**任意卡片：立即切到该窗口。
-- **悬停**：鼠标**真的移动过**之后，指到哪张卡片就选中哪张，再松开 `⌥` 切过去。面板刚弹出时停在屏幕中央的静止指针不会抢走键盘的初始选中项；键盘切换导致网格滚动、卡片从静止指针下滑过时也不会改写选中项（`PointerHoverGate`）。悬停改写的选中项不触发自动滚动。
+- **悬停**：鼠标**真的移动过**之后，指到哪张卡片就选中哪张，再松开 `⌘` 切过去。面板刚弹出时停在屏幕中央的静止指针不会抢走键盘的初始选中项；键盘切换导致网格滚动、卡片从静止指针下滑过时也不会改写选中项（`PointerHoverGate`）。悬停改写的选中项不触发自动滚动。
 
 ## 菜单栏与权限引导
 
-- 菜单分四组：顶部状态「梭影 <版本> · ⌥Tab 呼出」（热键注册失败时下方仍有告警）/ 行为与风格 / 权限与更新 / 退出。每次打开菜单前检查权限，缺少辅助功能或屏幕录制时显示「权限与引导…（待授权）」。
-- 权限引导窗：透明标题栏、宣纸底色贯通到顶，标题区带应用图标；两项权限各一张轻描边圆角卡片，已授权为玉色对勾与徽标并收起按钮，未授权为琥珀色「待授权」标；两项都授权后底部显示「一切就绪，现在按住 ⌥ 再按 Tab 试试看」。权限轮询只在引导窗可见时进行，关窗即停。
+- 菜单分四组：顶部状态「梭影 <版本> · ⌘Tab 呼出」（热键监听失败时下方仍有告警）/ 行为与风格 / 权限与更新 / 退出。每次打开菜单前检查权限，缺少辅助功能或屏幕录制时显示「权限与引导…（待授权）」。
+- 权限引导窗：透明标题栏、宣纸底色贯通到顶，标题区带应用图标；两项权限各一张轻描边圆角卡片，已授权为玉色对勾与徽标并收起按钮，未授权为琥珀色「待授权」标；两项都授权后底部显示「一切就绪，现在按住 ⌘ 再按 Tab 试试看」。权限轮询只在引导窗可见时进行，关窗即停。
 
 ## 检查更新与发版
 
@@ -84,6 +84,7 @@ Sources/SwitcherCore/    纯逻辑（只依赖 Foundation 与 Swift 标准库）
   WindowOrdering.swift     MRU 列表、排序、WindowListBuilder（配对→过滤→排序）
   SelectionNavigator.swift 选中项移动 / 循环 / 列表刷新后保持选中
   SwitcherStateMachine.swift 按键 + 鼠标悬停 / 点击状态机（纯函数）
+  KeyEventRouter.swift     全局键盘事件路由（⌘Tab / ⌘` 匹配、会话期防穿透拦截、keyUp 配对）
   ThumbnailSizing.swift    缩略图像素尺寸
   PanelAppearance.swift    面板风格偏好 + 减少透明度 / 增强对比度 / 减少动态效果 → 渲染方式
   PanelGeometry.swift      面板窗口尺寸（内容区 + 四周透明边）、多行换行与纵向滚动
@@ -104,7 +105,7 @@ App/
   Sources/App/             入口、菜单栏、偏好、文案、配色
   Sources/Permissions/     权限检测与首启引导
   Sources/Core/            AX 封装、窗口枚举、WindowStore（缓存 + MRU + AXObserver）、聚焦、缩略图
-  Sources/Switcher/        Carbon 热键、修饰键监听、控制器、面板、SwiftUI 视图
+  Sources/Switcher/        CGEventTap 热键、修饰键监听、控制器、面板、SwiftUI 视图
                            （SwitcherViews 根视图与网格 / SwitcherSpotlightBar 朱批聚焦栏 /
                             SwitcherWindowCard 卡片 / SwitcherHintBar 键帽提示与空状态 / SwitcherMetrics 尺寸与动效）
   Sources/Update/          URLSession 网络层、更新控制器、下载解压准备、Security 签名检查、替换重启、进度小窗
@@ -115,7 +116,7 @@ tools/make_icon.py                 占位图标生成脚本
 ## 只用公开 API
 
 没有 `@_silgen_name`、没有 CGS* / SLS* / `_AXUIElementGetWindow` / `_AXUIElementCreateWithRemoteToken` / `GetProcessForPID`，也没有读未公开的 `AXFullScreen` 属性。
-用到的：AX（ApplicationServices）、`CGWindowListCopyWindowInfo`、`CGEventSource.flagsState`、ScreenCaptureKit、Carbon `RegisterEventHotKey`、`NSRunningApplication.activate`、`NSEvent` 监听、`URLSession`、`CryptoKit`（`SHA256`）、`Security.framework`（`SecCodeCopySelf`、`SecStaticCodeCreateWithPath`、`SecCodeCopySigningInformation`、`SecCodeCopyDesignatedRequirement`、`SecStaticCodeCheckValidity`）。
+用到的：AX（ApplicationServices）、`CGWindowListCopyWindowInfo`、`CGEvent.tapCreate`、`CGEventSource.flagsState`、ScreenCaptureKit、`NSRunningApplication.activate`、`NSEvent` 监听、`URLSession`、`CryptoKit`（`SHA256`）、`Security.framework`（`SecCodeCopySelf`、`SecStaticCodeCreateWithPath`、`SecCodeCopySigningInformation`、`SecCodeCopyDesignatedRequirement`、`SecStaticCodeCheckValidity`）。
 
 ## 许可
 

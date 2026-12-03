@@ -3,7 +3,7 @@ name: Build
 # 未签名（ad-hoc）构建。
 # 注意：要让 App 内更新支持「签名一致直接覆盖安装」，正式发版必须使用**同一个**
 # Developer ID Application 证书签名并公证（尚未配置，也未写入任何证书/secrets）。
-# 当前 ad-hoc 签名每次构建的身份都不同，App 内更新会自动降级为「无法校验，仅手动安装」。
+# 当前 ad-hoc 签名每次构建的身份都不同。签名校验通过，或仅因 ad-hoc 无法比对签名身份时，App 内更新会自动替换当前应用并重新打开。
 # 接入 Developer ID 签名 + 公证的步骤与导出配置见 BUILD.md。
 on:
   push:
@@ -212,7 +212,7 @@ jobs:
             printf '%s\n\n' "$CHANGELOG"
             printf -- '---\n'
             printf 'SHA-256 (`Suoying.zip`): `%s`\n' "$SHA256"
-            printf '\n> 注意：当前 CI 构建为临时（ad-hoc）签名，每次构建签名身份不同；尚未配置 Developer ID 签名与公证，App 内更新会提示「无法校验，仅手动安装」。\n'
+            printf '\n> 注意：当前 CI 构建为临时（ad-hoc）签名，每次构建签名身份不同；尚未配置 Developer ID 签名与公证。签名校验通过，或仅因 ad-hoc 无法比对签名身份时，App 内更新会自动替换当前应用并重新打开。自动替换重启后，系统权限可能需要重新授权。\n'
           } > dist/release-notes.md
 
       - name: Create GitHub Release

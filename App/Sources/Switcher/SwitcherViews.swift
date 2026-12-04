@@ -6,8 +6,8 @@ import SwitcherCore
 /// - 顶部「朱批聚焦栏」：当前窗口的图标、完整标题、应用名 · 模式说明；
 /// - 中部大缩略图卡片：应用图标内收到缩略图左下角，下方只写单行窗口标题。
 ///
-/// 液态玻璃风格「凝露」：一整块清透折光边的玻璃托盘 + 托住文字的凝实芯，选中卡片外包一圈
-/// 随选中项流动的玻璃光晕；宣纸风格是不透明纸色整块底子。两种风格共用同一套布局与 `InkPalette` 墨色。
+/// 液态玻璃风格「凝露」：一整块清透折光边的玻璃托盘 + 托住文字的凝实芯，选中卡片底下垫一块
+/// 随选中项滑动的高透玻璃光晕；宣纸风格是不透明纸色整块底子。两种风格共用同一套布局与 `InkPalette` 墨色。
 struct SwitcherView: View {
     @ObservedObject var model: SwitcherViewModel
     @Environment(\.accessibilityReduceTransparency) private var envReduceTransparency
@@ -133,7 +133,6 @@ struct CardGridView: View {
 
     /// 滚动网格总是从顶部开始：初始只渐隐底边，之后跟随滚动位置更新。
     @State private var edgeFade = ScrollEdgeFade.atTop
-    @Namespace private var haloNamespace
 
     var body: some View {
         if layout.scrollsVertically {
@@ -144,7 +143,12 @@ struct CardGridView: View {
     }
 
     private var paddedRows: some View {
-        GlassEffectContainer(spacing: 0) { gridRows }
+        gridRows
+            .backgroundPreferenceValue(SelectedCardBoundsKey.self) { anchor in
+                if appearance.selectionHalo, let anchor {
+                    haloLayer(around: anchor)
+                }
+            }
             .padding(.horizontal, SwitcherMetrics.panelPadding)
             .padding(.vertical, SwitcherMetrics.gridVerticalInset)
     }
@@ -180,6 +184,20 @@ struct CardGridView: View {
         )
     }
 
+    /// 选中光晕是整个网格的底层，卡片永远画在它上面：光晕只把选中卡片托起来，不盖住缩略图。
+    /// 不放进 `GlassEffectContainer`：容器会把内部所有玻璃合成到同一层统一绘制，
+    /// 光晕会被抬到卡片上方，把选中项整块遮住。换卡时光晕跟着选中动画滑过去。
+    private func haloLayer(around anchor: Anchor<CGRect>) -> some View {
+        GeometryReader { proxy in
+            let rect = proxy[anchor].insetBy(dx: -Theme.haloInset, dy: -Theme.haloInset)
+            SelectionHalo(palette: palette)
+                .frame(width: rect.width, height: rect.height)
+                .position(x: rect.midX, y: rect.midY)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     private var gridRows: some View {
         VStack(alignment: .center, spacing: SwitcherMetrics.rowSpacing) {
             ForEach(layout.rows, id: \.index) { row in
@@ -202,11 +220,7 @@ struct CardGridView: View {
                     onHover: { model.pointerHovered(entry.index) },
                     onClick: { model.pointerClicked(entry.index) }
                 )
-                .background {
-                    if isSelected && appearance.selectionHalo {
-                        SelectionHalo(palette: palette, namespace: haloNamespace)
-                    }
-                }
+                .anchorPreference(key: SelectedCardBoundsKey.self, value: .bounds) { isSelected ? $0 : nil }
                 .zIndex(isSelected ? 1 : 0)
             }
         }
@@ -226,6 +240,15 @@ struct CardGridView: View {
         withAnimation(appearance.motion.scrollAnimation) {
             proxy.scrollTo(rowIndex, anchor: .center)
         }
+    }
+}
+
+/// 选中卡片在网格里的位置，交给网格底层的光晕定位。
+private struct SelectedCardBoundsKey: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
     }
 }
 
@@ -314,28 +337,29 @@ struct GlassCore: View {
     }
 }
 
-/// 选中卡片外的玻璃光晕（类似系统 ⌘Tab 的选中底）。同一个 `glassEffectID` 在卡片之间移动，
-/// 由外层 `GlassEffectContainer` 做成液滴流过去的形变；减少动态效果时选中动画为 nil，直接跳到新卡片。
+/// 选中卡片底下的一块高透玻璃（类似系统 ⌘Tab 的选中底）：垫在卡片下面、四周外扩 `haloInset`，
+/// 只靠系统的折光边与镜面高光把选中项「托」出来，缩略图本身始终清晰可见。
+/// 平常用最清透的 `.clear` 玻璃；增强对比度时换回 `.regular` 并补描边。
+/// 位置由 `CardGridView.haloLayer` 决定，减少动态效果时选中动画为 nil，直接跳到新卡片。
 struct SelectionHalo: View {
     let palette: InkPalette
-    let namespace: Namespace.ID
-
-    static let glassID = "selection-halo"
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: Theme.haloCorner, style: .continuous)
     }
 
+    private var glass: Glass {
+        (palette.increasedContrast ? Glass.regular : Glass.clear).tint(palette.haloTint)
+    }
+
     var body: some View {
         Color.clear
-            .glassEffect(.regular.tint(palette.haloTint), in: shape)
-            .glassEffectID(Self.glassID, in: namespace)
+            .glassEffect(glass, in: shape)
             .overlay {
                 if palette.increasedContrast {
                     shape.strokeBorder(palette.glassOutline, lineWidth: palette.glassOutlineWidth)
                 }
             }
-            .padding(-Theme.haloInset)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

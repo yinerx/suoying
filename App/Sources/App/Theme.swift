@@ -98,8 +98,8 @@ struct InkPalette {
     var glassOutline: Color { (isDark ? Color.white : Theme.inkPrimary).opacity(isDark ? 0.55 : 0.40) }
     var glassOutlineWidth: CGFloat { 1.5 }
 
-    /// 选中光晕的玻璃染色：比托盘略亮，像一滴凸起的水。
-    var haloTint: Color { .white.opacity(isDark ? 0.10 : 0.28) }
+    /// 选中光晕的玻璃染色：只留一丝提亮，保持高透，让底下的卡片完整透出来。
+    var haloTint: Color { .white.opacity(isDark ? 0.06 : 0.12) }
 
     /// 聚焦栏下方的细墨线。
     var rule: Color { (isDark ? Color.white : Theme.inkPrimary).opacity(increasedContrast ? 0.36 : 0.14) }

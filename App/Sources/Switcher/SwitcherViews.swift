@@ -7,8 +7,8 @@ import SwitcherCore
 /// - 中部大缩略图卡片：应用图标内收到缩略图左下角，下方只写单行窗口标题，选中项由底部朱砂短横印标出；
 /// - 底部键帽化操作提示。
 ///
-/// 液态玻璃风格只有一整块随系统浅色 / 深色自适应的玻璃托盘，托盘内全是内容层，不叠小玻璃；
-/// 宣纸风格是不透明纸色整块底子。两种风格共用同一套布局与 `InkPalette` 墨色。
+/// 液态玻璃风格「凝露」：一整块清透折光边的玻璃托盘 + 托住文字的凝实芯，选中卡片外包一圈
+/// 随选中项流动的玻璃光晕；宣纸风格是不透明纸色整块底子。两种风格共用同一套布局与 `InkPalette` 墨色。
 struct SwitcherView: View {
     @ObservedObject var model: SwitcherViewModel
     @Environment(\.accessibilityReduceTransparency) private var envReduceTransparency
@@ -41,6 +41,9 @@ struct SwitcherView: View {
     var body: some View {
         ZStack {
             backdrop
+            if appearance.surface == .glass && model.isPresented {
+                GlassCore(palette: palette).transition(.opacity)
+            }
             if model.isPresented {
                 content.transition(.opacity)
             }
@@ -155,6 +158,7 @@ struct CardGridView: View {
 
     /// 滚动网格总是从顶部开始：初始只渐隐底边，之后跟随滚动位置更新。
     @State private var edgeFade = ScrollEdgeFade.atTop
+    @Namespace private var haloNamespace
 
     var body: some View {
         if layout.scrollsVertically {
@@ -165,7 +169,7 @@ struct CardGridView: View {
     }
 
     private var paddedRows: some View {
-        gridRows
+        GlassEffectContainer(spacing: 0) { gridRows }
             .padding(.horizontal, SwitcherMetrics.panelPadding)
             .padding(.vertical, SwitcherMetrics.gridVerticalInset)
     }
@@ -223,6 +227,11 @@ struct CardGridView: View {
                     onHover: { model.pointerHovered(entry.index) },
                     onClick: { model.pointerClicked(entry.index) }
                 )
+                .background {
+                    if isSelected && appearance.selectionHalo {
+                        SelectionHalo(palette: palette, namespace: haloNamespace)
+                    }
+                }
                 .zIndex(isSelected ? 1 : 0)
             }
         }
@@ -291,8 +300,8 @@ struct SpotlightRule: View {
 
 // MARK: - 底子
 
-/// 「画卷朱批」玻璃托盘：一整块 `.glassEffect(.regular.tint(...))`，
-/// 浅色为清透素绢暖白玻 + 明亮定向高光边，深色为中性松烟墨玻 + 柔和亮边。
+/// 「凝露」玻璃托盘：一整块只带一丝染色的 `.glassEffect(.regular.tint(...))`。
+/// 不自绘高光描边，让系统的边缘折射与镜面高光完整透出来；只有增强对比度时补一道描边。
 struct GlassTrayBackground: View {
     let palette: InkPalette
     let transition: GlassEffectTransition
@@ -301,16 +310,59 @@ struct GlassTrayBackground: View {
         RoundedRectangle(cornerRadius: Theme.glassPanelCorner, style: .continuous)
     }
 
-    private var rimGradient: LinearGradient {
-        LinearGradient(colors: palette.rimColors, startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-
     var body: some View {
         Color.clear
             .glassEffect(.regular.tint(palette.glassTint), in: shape)
             .glassEffectTransition(transition)
-            .overlay(shape.strokeBorder(rimGradient, lineWidth: palette.rimWidth))
+            .overlay {
+                if palette.increasedContrast {
+                    shape.strokeBorder(palette.glassOutline, lineWidth: palette.glassOutlineWidth)
+                }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// 凝实芯：托盘内一块边缘羽化的纸色 / 墨色内容层，托住聚焦栏、卡片标题与提示条的文字；
+/// 芯外留出的一圈是清透的折光边。
+struct GlassCore: View {
+    let palette: InkPalette
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: Theme.glassPanelCorner - Theme.coreInset, style: .continuous)
+            .fill(palette.coreFill)
+            .padding(Theme.coreInset)
+            .blur(radius: Theme.coreFeather)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// 选中卡片外的玻璃光晕（类似系统 ⌘Tab 的选中底）。同一个 `glassEffectID` 在卡片之间移动，
+/// 由外层 `GlassEffectContainer` 做成液滴流过去的形变；减少动态效果时选中动画为 nil，直接跳到新卡片。
+struct SelectionHalo: View {
+    let palette: InkPalette
+    let namespace: Namespace.ID
+
+    static let glassID = "selection-halo"
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Theme.haloCorner, style: .continuous)
+    }
+
+    var body: some View {
+        Color.clear
+            .glassEffect(.regular.tint(palette.haloTint), in: shape)
+            .glassEffectID(Self.glassID, in: namespace)
+            .overlay {
+                if palette.increasedContrast {
+                    shape.strokeBorder(palette.glassOutline, lineWidth: palette.glassOutlineWidth)
+                }
+            }
+            .padding(-Theme.haloInset)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

@@ -75,7 +75,8 @@ struct CinnabarSeal: View {
     }
 }
 
-/// 缩略图：内容层，不上玻璃。选中时抬起、放大 1.02、朱砂描边 + 柔和朱砂阴影。
+/// 缩略图：内容层，不上玻璃。宣纸风格选中时抬起、放大 1.02、朱砂描边 + 柔和朱砂阴影；
+/// 玻璃风格的选中项由卡片外的玻璃光晕标出，缩略图保持发丝描边与常规投影。
 struct CardThumbnail: View {
     let item: SwitcherViewModel.Item
     let thumbnail: NSImage?
@@ -121,16 +122,19 @@ struct CardThumbnail: View {
         .saturation(appearance.thumbnailSaturation(isSelected: isSelected, isMinimized: item.isMinimized))
     }
 
+    /// 选中且没有玻璃光晕代劳时，缩略图自己画朱砂描边与朱砂投影。
+    private var marksSelection: Bool { isSelected && !appearance.selectionHalo }
+
     private var strokeColor: Color {
-        isSelected ? palette.accent : palette.thumbHairline
+        marksSelection ? palette.accent : palette.thumbHairline
     }
 
     private var strokeWidth: CGFloat {
-        CGFloat(isSelected ? appearance.selectedStrokeWidth : appearance.unselectedStrokeWidth)
+        CGFloat(marksSelection ? appearance.selectedStrokeWidth : appearance.unselectedStrokeWidth)
     }
 
     private var shadow: ThumbShadow {
-        isSelected ? ThumbShadow(color: palette.selectedThumbShadow, radius: 12, y: 4) : palette.unselectedThumbShadow
+        marksSelection ? ThumbShadow(color: palette.selectedThumbShadow, radius: 12, y: 4) : palette.unselectedThumbShadow
     }
 
     private var scale: CGFloat {

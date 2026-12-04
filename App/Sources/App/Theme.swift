@@ -3,7 +3,8 @@ import SwiftUI
 import SwitcherCore
 
 /// 「宣纸与朱砂」配色：暖白纸面 / 松烟墨面 + 一点朱砂红作为唯一强调色。
-/// 方案 C「画卷朱批」的液态玻璃托盘随系统外观自适应：浅色为清透素绢暖白玻，深色为中性松烟墨玻。
+/// 液态玻璃托盘「凝露」：染色压到很淡，让系统的边缘折射与镜面高光透出来；
+/// 文字靠托盘内一块边缘羽化的「凝实芯」托住，浅色为素绢暖白，深色为中性松烟墨。
 enum Theme {
     static let cinnabar = Color(red: 0.80, green: 0.25, blue: 0.18)
     /// 深色玻璃 / 墨面上的亮朱砂：选中描边、序号牌字色。
@@ -23,10 +24,15 @@ enum Theme {
             : NSColor(red: 0.97, green: 0.95, blue: 0.91, alpha: 1)
     })
 
-    /// 液态玻璃托盘染色 · 浅色「清透素绢暖白玻」。
-    static let silkGlassTint = Color(red: 0.97, green: 0.96, blue: 0.93).opacity(0.68)
-    /// 液态玻璃托盘染色 · 深色「中性松烟墨玻」（无偏冷蓝通道）。
-    static let inkGlassTint = Color(red: 0.11, green: 0.10, blue: 0.11).opacity(0.62)
+    /// 液态玻璃托盘染色 · 浅色：只留一丝暖白，不压住折光边。
+    static let silkGlassTint = Color(red: 0.98, green: 0.97, blue: 0.94).opacity(0.10)
+    /// 液态玻璃托盘染色 · 深色：一丝中性墨色（无偏冷蓝通道）。
+    static let inkGlassTint = Color(red: 0.11, green: 0.10, blue: 0.11).opacity(0.18)
+
+    /// 凝实芯 · 浅色素绢暖白。
+    static let silkCore = Color(red: 0.98, green: 0.96, blue: 0.92)
+    /// 凝实芯 · 深色中性松烟墨。
+    static let inkCore = Color(red: 0.09, green: 0.09, blue: 0.10)
 
     /// 松烟墨字色。
     static let inkPrimary = Color(red: 0.09, green: 0.10, blue: 0.11)
@@ -39,6 +45,13 @@ enum Theme {
     static let panelCorner: CGFloat = 22
     static let glassPanelCorner: CGFloat = 30
     static let thumbCorner: CGFloat = 12
+    /// 选中光晕比卡片外扩的距离；不超过卡片间距与网格上下余量的一半，光晕不压到邻卡和滚动边缘。
+    static let haloInset: CGFloat = 8
+    /// 光晕圆角与缩略图圆角同心。
+    static var haloCorner: CGFloat { thumbCorner + haloInset }
+    /// 凝实芯离托盘边缘的距离与羽化半径：芯外这一圈留给系统的折光边。
+    static let coreInset: CGFloat = 16
+    static let coreFeather: CGFloat = 14
 }
 
 /// 切换面板的一套墨色：由「浅色 / 深色」与「增强对比度」决定，玻璃与宣纸共用同一套字色，
@@ -78,16 +91,19 @@ struct InkPalette {
 
     var glassTint: Color { isDark ? Theme.inkGlassTint : Theme.silkGlassTint }
 
-    /// 玻璃托盘的定向高光边：浅色明亮，深色柔和。
-    var rimColors: [Color] {
-        let strong = increasedContrast
-        if isDark {
-            return [.white.opacity(strong ? 0.62 : 0.32), .white.opacity(strong ? 0.26 : 0.08), .white.opacity(strong ? 0.48 : 0.20)]
-        }
-        return [.white.opacity(0.92), .white.opacity(strong ? 0.50 : 0.28), .white.opacity(strong ? 0.80 : 0.62)]
+    /// 凝实芯：增强对比度时更实，保证字色对比。
+    var coreFill: Color {
+        let base = isDark ? Theme.inkCore : Theme.silkCore
+        if increasedContrast { return base.opacity(isDark ? 0.78 : 0.72) }
+        return base.opacity(isDark ? 0.55 : 0.50)
     }
 
-    var rimWidth: CGFloat { increasedContrast ? 1.5 : 0.9 }
+    /// 只在「增强对比度」时给托盘与选中光晕补一道描边，平常让系统高光边自己呈现。
+    var glassOutline: Color { (isDark ? Color.white : Theme.inkPrimary).opacity(isDark ? 0.55 : 0.40) }
+    var glassOutlineWidth: CGFloat { 1.5 }
+
+    /// 选中光晕的玻璃染色：比托盘略亮，像一滴凸起的水。
+    var haloTint: Color { .white.opacity(isDark ? 0.10 : 0.28) }
 
     /// 聚焦栏下方的细墨线。
     var rule: Color { (isDark ? Color.white : Theme.inkPrimary).opacity(increasedContrast ? 0.36 : 0.14) }
@@ -102,7 +118,8 @@ struct InkPalette {
         return .black.opacity(increasedContrast ? 0.40 : 0.10)
     }
 
-    var selectedThumbShadow: Color { Theme.cinnabar.opacity(isGlass ? 0.30 : 0.20) }
+    /// 宣纸选中缩略图的朱砂投影；玻璃风格的选中项由光晕标出，缩略图沿用未选中投影。
+    var selectedThumbShadow: Color { Theme.cinnabar.opacity(0.20) }
 
     /// 未选中缩略图投影：宣纸为极轻的纸面贴边投影，玻璃按明暗取不同深度。
     var unselectedThumbShadow: ThumbShadow {

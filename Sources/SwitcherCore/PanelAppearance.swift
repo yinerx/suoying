@@ -17,8 +17,8 @@ public enum PanelStyle: String, CaseIterable, Sendable {
 
 /// 面板底子的实际画法。
 public enum PanelSurface: Equatable, Sendable {
-    /// 「画卷朱批」液态玻璃：只有一整块随系统浅色 / 深色自适应的玻璃托盘，
-    /// 托盘内的聚焦栏、卡片、提示条都是内容层，不再叠小玻璃（避免玻璃叠玻璃）。
+    /// 「凝露」液态玻璃：一整块清透折光边 + 凝实磨砂芯的玻璃托盘，
+    /// 选中卡片外包一圈随选中项流动的玻璃光晕；聚焦栏、提示条与缩略图都是内容层。
     /// 「减少透明度」时仍是玻璃，由系统把玻璃变得更磨砂。
     case glass
     /// 不透明纸色整块底子，不用任何材质模糊。
@@ -27,7 +27,7 @@ public enum PanelSurface: Equatable, Sendable {
 
 /// 动效强度。系统开启「减少动态效果」时为 `.reduced`。
 public enum PanelMotion: Equatable, Sendable {
-    /// 选中卡片抬起放大、朱砂短横印弹性伸缩，玻璃托盘 materialize 出现 / 消失，缩略图淡入。
+    /// 选中卡片抬起放大（或玻璃光晕流动）、朱砂短横印弹性伸缩，玻璃托盘 materialize 出现 / 消失，缩略图淡入。
     case fluid
     /// 不缩放、不抬起、短横印与选中态即时切换，出现 / 消失只做短暂淡入淡出。
     case reduced
@@ -35,6 +35,8 @@ public enum PanelMotion: Equatable, Sendable {
 
 public struct PanelAppearance: Equatable, Sendable {
     public let surface: PanelSurface
+    /// 选中卡片外包一圈玻璃光晕（类似系统 ⌘Tab）：缩略图不再抬起放大，也不画朱砂描边。
+    public let selectionHalo: Bool
     /// 系统开启「增强对比度」：描边与次级文字加深。
     public let increasedContrast: Bool
     /// 「减少透明度」或「增强对比度」：未选中卡片保持不透明、角标衬底改为实色。
@@ -50,13 +52,14 @@ public struct PanelAppearance: Equatable, Sendable {
     public let selectedScale: Double
     /// 选中卡片缩略图向上抬起的距离（pt）。
     public let selectedLift: Double
-    /// 选中缩略图的朱砂描边宽度（pt）。
+    /// 选中缩略图的描边宽度（pt）：宣纸为朱砂描边；玻璃光晕时缩略图只用发丝描边。
     public let selectedStrokeWidth: Double
     /// 未选中缩略图的发丝描边宽度（pt）。
     public let unselectedStrokeWidth: Double
 
     public init(
         surface: PanelSurface,
+        selectionHalo: Bool,
         increasedContrast: Bool,
         prefersSolidFills: Bool,
         motion: PanelMotion,
@@ -69,6 +72,7 @@ public struct PanelAppearance: Equatable, Sendable {
         unselectedStrokeWidth: Double
     ) {
         self.surface = surface
+        self.selectionHalo = selectionHalo
         self.increasedContrast = increasedContrast
         self.prefersSolidFills = prefersSolidFills
         self.motion = motion
@@ -100,16 +104,20 @@ public struct PanelAppearance: Equatable, Sendable {
     ) -> PanelAppearance {
         let fluid = !reduceMotion
         let keepsOpaque = reduceTransparency || increaseContrast
+        let surface = surface(for: style)
+        let halo = surface == .glass
+        let raises = fluid && !halo
         return PanelAppearance(
-            surface: surface(for: style),
+            surface: surface,
+            selectionHalo: halo,
             increasedContrast: increaseContrast,
             prefersSolidFills: keepsOpaque,
             motion: fluid ? .fluid : .reduced,
             unselectedOpacity: keepsOpaque ? 1 : fadedOpacity,
             unselectedSaturation: keepsOpaque ? mutedSaturation : 1,
             unselectedScale: fluid ? shrunkScale : 1,
-            selectedScale: fluid ? raisedScale : 1,
-            selectedLift: fluid ? liftDistance : 0,
+            selectedScale: raises ? raisedScale : 1,
+            selectedLift: raises ? liftDistance : 0,
             selectedStrokeWidth: keepsOpaque ? boldSelectedStroke : selectedStroke,
             unselectedStrokeWidth: keepsOpaque ? boldHairlineStroke : hairlineStroke
         )

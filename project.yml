@@ -55,8 +55,8 @@ targets:
       base:
         PRODUCT_NAME: Suoying
         PRODUCT_BUNDLE_IDENTIFIER: io.github.yinerx.suoying
-        MARKETING_VERSION: "0.0.6"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "0.0.7"
+        CURRENT_PROJECT_VERSION: "7"
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/Suoying.entitlements
         CODE_SIGN_STYLE: Automatic

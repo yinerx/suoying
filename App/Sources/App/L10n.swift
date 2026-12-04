@@ -29,12 +29,6 @@ enum L10n {
 
     // 切换器面板
     static var switcherEmpty: String { tr("switcher.empty", "当前桌面没有可切换的窗口") }
-    /// 键帽化提示模板：`%1$@` = ⌘，`%2$@` = Tab，`%3$@` = 方向键（单行 ← →，多行 ↑ ↓ ← →），`%4$@` = Esc。
-    static var switcherHintNavigate: String {
-        tr("switcher.hint.navigate", "松开 %1$@ 前往 · %2$@ / %3$@ 挑选 · %4$@ 作罢")
-    }
-    /// 空状态提示模板：`%1$@` = ⌘，`%2$@` = Esc。
-    static var switcherHintEmpty: String { tr("switcher.hint.empty", "松开 %1$@ 或按 %2$@ 作罢") }
     static var switcherScopeAll: String { tr("switcher.scope.all", "当前桌面全部窗口") }
     static var switcherScopeFrontApp: String { tr("switcher.scope.frontApp", "同应用模式 (⌘`)") }
     static var switcherMinimized: String { tr("switcher.minimized", "已收起") }

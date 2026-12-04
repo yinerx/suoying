@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import SwitcherCore
 
-/// 大缩略图极简卡片：缩略图 138pt 高 + 单行窗口标题 + 底部朱砂短横印。
+/// 大缩略图极简卡片：缩略图 138pt 高 + 单行窗口标题。
 /// 应用名不在卡片上重复：由缩略图内左下角的图标角标与顶部朱批聚焦栏呈现。
 struct WindowCard: View {
     let item: SwitcherViewModel.Item
@@ -24,8 +24,6 @@ struct WindowCard: View {
             )
             title
                 .padding(.top, SwitcherMetrics.titleGap)
-            CinnabarSeal(isSelected: isSelected)
-                .padding(.top, SwitcherMetrics.sealGap)
         }
         .frame(width: SwitcherMetrics.cardWidth, height: SwitcherMetrics.cardHeight, alignment: .top)
         .contentShape(Rectangle())
@@ -57,21 +55,6 @@ struct WindowCard: View {
 
     private var accessibilityTraits: AccessibilityTraits {
         isSelected ? [.isButton, .isSelected] : [.isButton]
-    }
-}
-
-/// 卡片底部的朱砂短横印：选中 28×3pt，未选中宽度为 0 且透明。
-/// 弹性伸缩来自 SwitcherView 上的选中动画；减少动态效果时动画为 nil，即时切换。
-struct CinnabarSeal: View {
-    let isSelected: Bool
-
-    var body: some View {
-        Capsule()
-            .fill(Theme.cinnabar)
-            .frame(width: isSelected ? SwitcherMetrics.sealWidth : 0, height: SwitcherMetrics.sealThickness)
-            .opacity(isSelected ? 1 : 0)
-            .frame(height: SwitcherMetrics.sealHeight)
-            .accessibilityHidden(true)
     }
 }
 

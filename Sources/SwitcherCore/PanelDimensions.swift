@@ -3,7 +3,7 @@
 /// App 侧 `SwitcherMetrics` 的卡片 / 聚焦栏 / 提示条尺寸全部从这里读，
 /// `PanelGeometry` 的窗口尺寸也从这里取 `metrics`，保证视图与窗口计算严格对齐，并能单测。
 public enum PanelDimensions {
-    // MARK: 卡片：大缩略图 + 单行标题 + 朱砂短横印
+    // MARK: 卡片：大缩略图 + 单行标题
 
     public static let cardWidth = 216.0
     public static let thumbHeight = 138.0
@@ -11,16 +11,12 @@ public enum PanelDimensions {
     public static let titleGap = 8.0
     /// 单行 12pt 标题的行高。
     public static let titleHeight = 18.0
-    /// 标题与朱砂短横印的间距。
-    public static let sealGap = 4.0
-    /// 朱砂短横印所在的槽高（印本身 3pt 高，垂直居中）。
-    public static let sealHeight = 6.0
     /// 底部余量。
     public static let cardSlack = 4.0
 
-    /// 138 + 8 + 18 + 4 + 6 + 4 = 178。
+    /// 138 + 8 + 18 + 4 = 168。
     public static var cardHeight: Double {
-        thumbHeight + titleGap + titleHeight + sealGap + sealHeight + cardSlack
+        thumbHeight + titleGap + titleHeight + cardSlack
     }
 
     // MARK: 网格
@@ -29,22 +25,20 @@ public enum PanelDimensions {
     public static let rowSpacing = 18.0
     public static let maxColumns = 5
     public static let panelPadding = 26.0
-    /// 网格上下预留的余量：选中卡片抬起、1.02 放大、朱砂描边与阴影不被滚动区域裁掉。
+    /// 网格上下预留的余量：选中玻璃光晕（外扩 8pt）、宣纸选中卡片的抬起放大与朱砂描边不被滚动区域裁掉。
     public static let gridVerticalInset = 10.0
 
-    // MARK: 网格之外的固定高度（顶部朱批聚焦栏 + 底部键帽提示条）
+    // MARK: 网格之外的固定高度（顶部朱批聚焦栏 + 底部留白）
 
     public static let topPadding = 18.0
     /// 30pt 应用图标 + 两行文字（13.5pt 标题 / 11pt 说明）。
     public static let spotlightHeight = 44.0
     /// 聚焦栏与网格之间（中间一道细墨线）。
     public static let spotlightSpacing = 12.0
-    public static let hintSpacing = 10.0
-    public static let hintHeight = 26.0
     public static let bottomPadding = 16.0
 
     public static var topChrome: Double { topPadding + spotlightHeight + spotlightSpacing }
-    public static var bottomChrome: Double { hintSpacing + hintHeight + bottomPadding }
+    public static var bottomChrome: Double { bottomPadding }
     public static var chromeHeight: Double { topChrome + bottomChrome }
 
     // MARK: 窗口

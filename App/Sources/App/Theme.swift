@@ -7,12 +7,8 @@ import SwitcherCore
 /// 文字靠托盘内一块边缘羽化的「凝实芯」托住，浅色为素绢暖白，深色为中性松烟墨。
 enum Theme {
     static let cinnabar = Color(red: 0.80, green: 0.25, blue: 0.18)
-    /// 深色玻璃 / 墨面上的亮朱砂：选中描边、序号牌字色。
+    /// 深色玻璃 / 墨面上的亮朱砂：宣纸选中描边、同应用模式说明。
     static let cinnabarHighlight = Color(red: 0.93, green: 0.40, blue: 0.31)
-    /// 浅色面上的深朱砂：选中标题、序号牌字色，保证白底上的对比度。
-    static let cinnabarDeep = Color(red: 0.62, green: 0.15, blue: 0.10)
-    /// 深色序号牌的朱砂暗底。
-    static let cinnabarShade = Color(red: 0.36, green: 0.09, blue: 0.07)
     static let jade = Color(red: 0.24, green: 0.55, blue: 0.45)
     /// 权限「待授权」的柔和琥珀：与品牌朱砂区分开，不制造告警感。
     static let amber = Color(red: 0.74, green: 0.49, blue: 0.12)
@@ -81,8 +77,8 @@ struct InkPalette {
     /// 未选中卡片标题：主字色降透明度。
     var unselectedTitle: Color { primaryText.opacity(increasedContrast ? 0.92 : 0.72) }
 
-    /// 选中卡片标题：浅色深朱砂，深色纯白。
-    var selectedTitle: Color { isDark ? .white : Theme.cinnabarDeep }
+    /// 选中卡片标题：浅色与未选中同色（只加粗），深色纯白。
+    var selectedTitle: Color { isDark ? .white : unselectedTitle }
 
     /// 朱砂强调（选中描边、同应用模式说明、空状态竖线）。
     var accent: Color { isDark ? Theme.cinnabarHighlight : Theme.cinnabar }
@@ -127,17 +123,7 @@ struct InkPalette {
         return ThumbShadow(color: .black.opacity(isDark ? 0.28 : 0.12), radius: 6, y: 3)
     }
 
-    // MARK: 序号牌（朱砂印章）
-
-    var sealFill: Color { isDark ? Theme.cinnabarShade.opacity(0.72) : Theme.cinnabar.opacity(0.10) }
-    var sealStroke: Color { isDark ? Theme.cinnabarHighlight.opacity(0.80) : Theme.cinnabar.opacity(0.55) }
-    var sealText: Color { isDark ? Theme.cinnabarHighlight : Theme.cinnabarDeep }
-
-    // MARK: 键帽、胶囊小标、空状态卡
-
-    var keycapFill: Color { isDark ? Color.white.opacity(0.10) : Color.white.opacity(0.70) }
-    var keycapStroke: Color { (isDark ? Color.white : Theme.inkPrimary).opacity(increasedContrast ? 0.45 : 0.16) }
-    var keycapText: Color { primaryText.opacity(0.9) }
+    // MARK: 胶囊小标、空状态卡
 
     var tagFill: Color { (isDark ? Color.white : Theme.inkPrimary).opacity(0.08) }
     var tagStroke: Color { (isDark ? Color.white : Theme.inkPrimary).opacity(increasedContrast ? 0.40 : 0.14) }

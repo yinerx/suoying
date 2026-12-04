@@ -3,9 +3,8 @@ import SwitcherCore
 
 /// 多行自适应窗口切换面板 · 方案 C「画卷朱批」：沉浸大预览 + 零冗余分工。
 ///
-/// - 顶部「朱批聚焦栏」：当前窗口的图标、完整标题、应用名 · 模式说明、朱砂印章序号牌；
-/// - 中部大缩略图卡片：应用图标内收到缩略图左下角，下方只写单行窗口标题，选中项由底部朱砂短横印标出；
-/// - 底部键帽化操作提示。
+/// - 顶部「朱批聚焦栏」：当前窗口的图标、完整标题、应用名 · 模式说明；
+/// - 中部大缩略图卡片：应用图标内收到缩略图左下角，下方只写单行窗口标题。
 ///
 /// 液态玻璃风格「凝露」：一整块清透折光边的玻璃托盘 + 托住文字的凝实芯，选中卡片外包一圈
 /// 随选中项流动的玻璃光晕；宣纸风格是不透明纸色整块底子。两种风格共用同一套布局与 `InkPalette` 墨色。
@@ -96,8 +95,6 @@ struct SwitcherView: View {
                 .padding(.horizontal, SwitcherMetrics.panelPadding)
             CardGridView(model: model, layout: layout, appearance: appearance, palette: palette)
                 .animation(appearance.motion.selectionAnimation, value: model.selection)
-            hintBar
-                .padding(.top, SwitcherMetrics.hintSpacing)
         }
         .padding(.top, SwitcherMetrics.topPadding)
         .padding(.bottom, SwitcherMetrics.bottomPadding)
@@ -105,45 +102,23 @@ struct SwitcherView: View {
     }
 
     private var emptyContent: some View {
-        VStack(spacing: SwitcherMetrics.hintSpacing) {
-            EmptyStateCard(palette: palette)
-                .frame(maxHeight: .infinity)
-            hintBar
-        }
-        .padding(.top, SwitcherMetrics.topPadding)
-        .padding(.bottom, SwitcherMetrics.bottomPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        EmptyStateCard(palette: palette)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder
     private var spotlight: some View {
-        if let active = activeEntry {
-            SpotlightBarView(
-                item: active.item,
-                current: active.index + 1,
-                total: model.items.count,
-                scope: model.scope,
-                palette: palette
-            )
+        if let item = activeItem {
+            SpotlightBarView(item: item, scope: model.scope, palette: palette)
             .frame(height: SwitcherMetrics.spotlightHeight)
             .padding(.horizontal, SwitcherMetrics.panelPadding)
         }
     }
 
-    private var activeEntry: (index: Int, item: SwitcherViewModel.Item)? {
+    private var activeItem: SwitcherViewModel.Item? {
         guard !model.items.isEmpty else { return nil }
         let raw = model.selection ?? 0
-        let clamped = min(max(raw, 0), model.items.count - 1)
-        return (clamped, model.items[clamped])
-    }
-
-    /// 单行提示 `← →`，多行提示 `↑ ↓ ← →`；空列表只提示怎么关掉面板。
-    private var hintBar: some View {
-        let kind = SwitcherHint.kind(itemCount: model.items.count)
-        let keys = SwitcherHint.keys(for: kind, rowCount: layout.rowCount)
-        let template = kind == .navigate ? L10n.switcherHintNavigate : L10n.switcherHintEmpty
-        return KeycapHintBar(tokens: KeycapTemplate.tokens(template, keys: keys), palette: palette)
-            .frame(height: SwitcherMetrics.hintHeight)
+        return model.items[min(max(raw, 0), model.items.count - 1)]
     }
 }
 

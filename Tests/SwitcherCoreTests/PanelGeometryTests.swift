@@ -163,16 +163,16 @@ final class PanelGeometryTests: XCTestCase {
     // MARK: 方案 C「画卷朱批」实际尺寸（App 侧 SwitcherMetrics 与窗口计算共用 PanelDimensions）
 
     func testSchemeCCardHeightIsSumOfItsParts() {
-        // 缩略图 138 + 8 + 单行标题 18 + 4 + 朱砂短横印 6 + 余量 4
-        XCTAssertEqual(PanelDimensions.cardHeight, 178)
+        // 缩略图 138 + 8 + 单行标题 18 + 余量 4
+        XCTAssertEqual(PanelDimensions.cardHeight, 168)
         XCTAssertEqual(PanelDimensions.cardWidth, 216)
         XCTAssertEqual(PanelDimensions.thumbHeight, 138)
     }
 
-    func testSchemeCChromeHeightMatchesSpotlightAndHintBars() {
+    func testSchemeCChromeHeightMatchesSpotlightBarAndBottomPadding() {
         XCTAssertEqual(PanelDimensions.topChrome, 18 + 44 + 12)
-        XCTAssertEqual(PanelDimensions.bottomChrome, 10 + 26 + 16)
-        XCTAssertEqual(PanelDimensions.chromeHeight, 126)
+        XCTAssertEqual(PanelDimensions.bottomChrome, 16)
+        XCTAssertEqual(PanelDimensions.chromeHeight, 90)
     }
 
     func testSchemeCMetricsCarryAllDimensions() {
@@ -189,11 +189,11 @@ final class PanelGeometryTests: XCTestCase {
         let layout = PanelGeometry.layout(
             itemCount: 9, availableWidth: 1440, availableHeight: 875, metrics: PanelDimensions.metrics
         )
-        let gridHeight = 2 * 178.0 + 18.0 + 20.0
+        let gridHeight = 2 * 168.0 + 18.0 + 20.0
         XCTAssertEqual(layout.columns, 5)
         XCTAssertEqual(layout.rowCount, 2)
         XCTAssertEqual(layout.contentSize.width, 5 * 216.0 + 4 * 18.0 + 52.0)
-        XCTAssertEqual(layout.contentSize.height, gridHeight + 126.0)
+        XCTAssertEqual(layout.contentSize.height, gridHeight + 90.0)
         XCTAssertFalse(layout.scrollsVertically)
     }
 
@@ -221,7 +221,7 @@ final class PanelGeometryTests: XCTestCase {
         XCTAssertEqual(layout.rowCount, 6)
         XCTAssertTrue(layout.scrollsVertically)
         XCTAssertEqual(layout.contentSize.height, 795)
-        XCTAssertEqual(layout.gridViewportHeight, 795 - 126)
+        XCTAssertEqual(layout.gridViewportHeight, 795 - 90)
     }
 }
 

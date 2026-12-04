@@ -14,8 +14,6 @@
 "menu.quit" = "Quit Suoying";
 "menu.hotkeyFailed" = "⚠︎ Hotkey listener inactive (check Accessibility permission or relaunch)";
 "switcher.empty" = "No windows to switch to on this desktop";
-"switcher.hint.navigate" = "Release %1$@ to go · %2$@ / %3$@ to pick · %4$@ to cancel";
-"switcher.hint.empty" = "Release %1$@ or press %2$@ to close";
 "switcher.scope.all" = "All Windows on Desktop";
 "switcher.scope.frontApp" = "Same App (⌘`)";
 "switcher.minimized" = "Minimized";

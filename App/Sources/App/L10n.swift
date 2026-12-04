@@ -30,7 +30,6 @@ enum L10n {
     // 切换器面板
     static var switcherEmpty: String { tr("switcher.empty", "当前桌面没有可切换的窗口") }
     static var switcherScopeAll: String { tr("switcher.scope.all", "当前桌面全部窗口") }
-    static var switcherScopeFrontApp: String { tr("switcher.scope.frontApp", "同应用模式 (⌘`)") }
     static var switcherMinimized: String { tr("switcher.minimized", "已收起") }
 
     // 权限引导

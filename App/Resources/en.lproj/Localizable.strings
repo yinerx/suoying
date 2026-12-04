@@ -15,7 +15,6 @@
 "menu.hotkeyFailed" = "⚠︎ Hotkey listener inactive (check Accessibility permission or relaunch)";
 "switcher.empty" = "No windows to switch to on this desktop";
 "switcher.scope.all" = "All Windows on Desktop";
-"switcher.scope.frontApp" = "Same App (⌘`)";
 "switcher.minimized" = "Minimized";
 "onboarding.windowTitle" = "Suoying · Permissions";
 "onboarding.title" = "Welcome to Suoying";

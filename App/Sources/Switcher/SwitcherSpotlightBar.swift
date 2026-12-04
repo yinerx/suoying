@@ -3,7 +3,7 @@ import SwitcherCore
 
 /// 顶部「朱批聚焦栏」：贴合托盘顶部的全宽编辑栏，不套外层玻璃胶囊。
 ///
-/// 左：当前窗口的应用图标；右：完整标题（已收起时附小标）+「应用名 · 模式说明」。
+/// 左：当前窗口的应用图标；右：完整标题（已收起时附小标）+「应用名 · 模式说明」（同应用模式只显示应用名）。
 /// 卡片上不再重复写应用名，由这里完整呈现。
 struct SpotlightBarView: View {
     let item: SwitcherViewModel.Item
@@ -58,22 +58,16 @@ struct SpotlightBarView: View {
                 .foregroundStyle(palette.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            Text(verbatim: "·")
-                .foregroundStyle(palette.secondaryText)
-            Text(scopeText)
-                .fontWeight(scope.isEmphasized ? .semibold : .regular)
-                .foregroundStyle(scope.isEmphasized ? palette.accent : palette.secondaryText)
-                .lineLimit(1)
-                .fixedSize()
+            if scope.showsScopeLabel {
+                Text(verbatim: "·")
+                    .foregroundStyle(palette.secondaryText)
+                Text(L10n.switcherScopeAll)
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
         }
         .font(.system(size: 11))
-    }
-
-    private var scopeText: String {
-        switch scope {
-        case .allApps: return L10n.switcherScopeAll
-        case .frontApp: return L10n.switcherScopeFrontApp
-        }
     }
 }
 

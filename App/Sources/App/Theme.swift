@@ -7,7 +7,7 @@ import SwitcherCore
 /// 文字靠托盘内一块边缘羽化的「凝实芯」托住，浅色为素绢暖白，深色为中性松烟墨。
 enum Theme {
     static let cinnabar = Color(red: 0.80, green: 0.25, blue: 0.18)
-    /// 深色玻璃 / 墨面上的亮朱砂：宣纸选中描边、同应用模式说明。
+    /// 深色玻璃 / 墨面上的亮朱砂：宣纸选中描边。
     static let cinnabarHighlight = Color(red: 0.93, green: 0.40, blue: 0.31)
     static let jade = Color(red: 0.24, green: 0.55, blue: 0.45)
     /// 权限「待授权」的柔和琥珀：与品牌朱砂区分开，不制造告警感。
@@ -80,7 +80,7 @@ struct InkPalette {
     /// 选中卡片标题：浅色与未选中同色（只加粗），深色纯白。
     var selectedTitle: Color { isDark ? .white : unselectedTitle }
 
-    /// 朱砂强调（选中描边、同应用模式说明、空状态竖线）。
+    /// 朱砂强调（选中描边、空状态竖线）。
     var accent: Color { isDark ? Theme.cinnabarHighlight : Theme.cinnabar }
 
     // MARK: 托盘与分隔

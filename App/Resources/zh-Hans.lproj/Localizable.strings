@@ -15,7 +15,6 @@
 "menu.hotkeyFailed" = "⚠︎ 快捷键监听未生效（请检查辅助功能权限或重启梭影）";
 "switcher.empty" = "当前桌面没有可切换的窗口";
 "switcher.scope.all" = "当前桌面全部窗口";
-"switcher.scope.frontApp" = "同应用模式 (⌘`)";
 "switcher.minimized" = "已收起";
 "onboarding.windowTitle" = "梭影 · 权限";
 "onboarding.title" = "欢迎使用梭影";

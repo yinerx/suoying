@@ -1,19 +1,24 @@
-/// 过滤选项。MVP 只做当前 Space，所以没有「所有桌面」开关。
+/// 过滤选项。MVP 只做当前 Space，所以没有「所有桌面」开关；
+/// 例外是全屏窗口（各占一个 Space），见 `FullScreenWindows`。
 public struct FilterOptions: Equatable, Sendable {
     public var ownPID: Int32
     public var includeMinimized: Bool
     public var includeHiddenApps: Bool
     /// 非 nil 时只保留这个进程的窗口（同应用切换 ⌘`）。
     public var restrictToPID: Int32?
+    /// 各屏幕上全屏窗口的帧（CG 全局坐标）。为空时不认全屏窗口。
+    public var fullScreenFrames: [WinRect]
 
     public init(
         ownPID: Int32, includeMinimized: Bool = true,
-        includeHiddenApps: Bool = true, restrictToPID: Int32? = nil
+        includeHiddenApps: Bool = true, restrictToPID: Int32? = nil,
+        fullScreenFrames: [WinRect] = []
     ) {
         self.ownPID = ownPID
         self.includeMinimized = includeMinimized
         self.includeHiddenApps = includeHiddenApps
         self.restrictToPID = restrictToPID
+        self.fullScreenFrames = fullScreenFrames
     }
 }
 
@@ -118,8 +123,9 @@ public enum WindowFilter {
 
     /// 没最小化、应用没隐藏，但 CG 说它不在屏幕上 → 在别的 Space。
     /// 匹配不到 CG 窗口时无法判断，保留（AX 默认本来就只返回当前 Space 的窗口）。
+    /// 铺满屏幕的全屏窗口例外：它独占一个 Space，仍然要能切回去。
     static func otherSpace(_ c: WindowCandidate, _ o: FilterOptions) -> ExclusionReason? {
-        guard !c.isMinimized, !c.app.isHidden, let server = c.server else { return nil }
-        return server.isOnScreen ? nil : .otherSpace
+        guard !c.isMinimized, !c.app.isHidden, let server = c.server, !server.isOnScreen else { return nil }
+        return FullScreenWindows.isFullScreenSized(server.bounds, frames: o.fullScreenFrames) ? nil : .otherSpace
     }
 }

@@ -19,6 +19,10 @@ final class WindowStore {
     // 以下只在 `queue` 上读写。
     private var raw = EnumerationResult()
     private var mru = MRUList<WindowIdentity>(capacity: 256)
+    /// CG 窗口号 → 上次配对到的 AX 身份，以及那时的 AX 元素。
+    /// 窗口进了别的 Space（全屏）后 AX 看不到它，靠这两份接上 MRU 和聚焦。
+    private var memory = WindowIdentityMemory()
+    private var rememberedElements: [WindowIdentity: AXUIElement] = [:]
     private var refreshScheduled = false
 
     init(ownPID: pid_t = ProcessInfo.processInfo.processIdentifier) {
@@ -51,6 +55,7 @@ final class WindowStore {
             let fresh = WindowEnumerator.enumerate(apps: apps, ownPID: ownPID)
             let list: [WindowCandidate] = queue.sync {
                 raw = fresh
+                remember(fresh)
                 pruneMRU(alivePIDs: Set(apps.map(\.pid)))
                 return build(apps: apps, options: options)
             }
@@ -60,7 +65,7 @@ final class WindowStore {
     }
 
     func element(for identity: WindowIdentity) -> AXUIElement? {
-        queue.sync { raw.elements[identity] }
+        queue.sync { raw.elements[identity] ?? rememberedElements[identity] }
     }
 
     /// 我们自己聚焦了某扇窗口后立即记一笔，不必等 AX 通知。
@@ -72,8 +77,22 @@ final class WindowStore {
 
     private func build(apps: [AppDescriptor], options: FilterOptions) -> [WindowCandidate] {
         WindowListBuilder.build(
-            probes: raw.probes, apps: apps, servers: raw.servers, options: options, mru: mru
+            probes: raw.probes, apps: apps, servers: raw.servers, options: options, mru: mru,
+            remembered: memory.identities
         )
+    }
+
+    private func remember(_ fresh: EnumerationResult) {
+        // CGWindowList 偶发取不到时别把记忆清空。
+        guard !fresh.servers.isEmpty else { return }
+        let matches = WindowMatcher.match(probes: fresh.probes, servers: fresh.servers)
+        memory.record(matches)
+        memory.retain(aliveWindowIDs: Set(fresh.servers.map(\.windowID)))
+        for identity in matches.keys {
+            rememberedElements[identity] = fresh.elements[identity]
+        }
+        let alive = Set(memory.identities.values)
+        rememberedElements = rememberedElements.filter { alive.contains($0.key) }
     }
 
     private func pruneMRU(alivePIDs: Set<pid_t>) {

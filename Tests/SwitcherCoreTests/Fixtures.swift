@@ -40,11 +40,17 @@ enum Fixture {
     }
 
     static func options(
-        includeMinimized: Bool = true, includeHidden: Bool = false, restrictTo: Int32? = nil
+        includeMinimized: Bool = true, includeHidden: Bool = false, restrictTo: Int32? = nil,
+        fullScreenFrames: [WinRect] = []
     ) -> FilterOptions {
         FilterOptions(
             ownPID: ownPID, includeMinimized: includeMinimized,
-            includeHiddenApps: includeHidden, restrictToPID: restrictTo
+            includeHiddenApps: includeHidden, restrictToPID: restrictTo,
+            fullScreenFrames: fullScreenFrames
         )
     }
+
+    /// 1512 × 982 的屏幕，以及刘海屏全屏时让出摄像头区域（顶部 33pt）的帧。
+    static let screen = WinRect(x: 0, y: 0, width: 1512, height: 982)
+    static let belowNotch = WinRect(x: 0, y: 33, width: 1512, height: 949)
 }

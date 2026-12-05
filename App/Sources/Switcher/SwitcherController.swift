@@ -193,8 +193,12 @@ final class SwitcherController {
     private func commit(_ index: Int) {
         guard candidates.indices.contains(index) else { return }
         let chosen = candidates[index]
-        guard let element = store.element(for: chosen.identity) else { return }
-        focus.focus(window: element, pid: chosen.pid)
+        if let element = store.element(for: chosen.identity) {
+            focus.focus(window: element, pid: chosen.pid)
+        } else {
+            // 其他 Space 上、没有 AX 元素的全屏窗口：激活应用，系统会切到它的 Space。
+            focus.activate(pid: chosen.pid)
+        }
         store.noteFocused(chosen.identity)
     }
 
@@ -204,7 +208,8 @@ final class SwitcherController {
             ownPID: ProcessInfo.processInfo.processIdentifier,
             includeMinimized: Preferences.includeMinimized,
             includeHiddenApps: Preferences.includeHiddenApps,
-            restrictToPID: scope == .frontApp ? front : nil
+            restrictToPID: scope == .frontApp ? front : nil,
+            fullScreenFrames: WindowEnumerator.fullScreenFrames()
         )
     }
 

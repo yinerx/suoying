@@ -68,24 +68,37 @@ public enum WindowOrdering {
     }
 }
 
-/// 把枚举结果变成面板要显示的列表：配对 → 过滤 → 排序。
+/// 把枚举结果变成面板要显示的列表：配对 → 过滤 → 补上其他 Space 的全屏窗口 → 排序。
 public enum WindowListBuilder {
     public static func build(
         probes: [AXWindowProbe],
         apps: [AppDescriptor],
         servers: [ServerWindow],
         options: FilterOptions,
-        mru: MRUList<WindowIdentity>
+        mru: MRUList<WindowIdentity>,
+        remembered: [UInt32: WindowIdentity] = [:]
     ) -> [WindowCandidate] {
-        let candidates = combine(probes: probes, apps: apps, servers: servers)
-        return WindowOrdering.sort(WindowFilter.apply(candidates, options: options), mru: mru)
+        let matches = WindowMatcher.match(probes: probes, servers: servers)
+        let candidates = combine(probes: probes, apps: apps, matches: matches)
+        let fullScreen = FullScreenWindows.candidates(
+            servers: servers, apps: apps,
+            matchedWindowIDs: Set(matches.values.map(\.windowID)),
+            knownProbeIDs: Set(probes.map(\.identity)),
+            remembered: remembered, options: options
+        )
+        return WindowOrdering.sort(WindowFilter.apply(candidates, options: options) + fullScreen, mru: mru)
     }
 
     public static func combine(
         probes: [AXWindowProbe], apps: [AppDescriptor], servers: [ServerWindow]
     ) -> [WindowCandidate] {
+        combine(probes: probes, apps: apps, matches: WindowMatcher.match(probes: probes, servers: servers))
+    }
+
+    static func combine(
+        probes: [AXWindowProbe], apps: [AppDescriptor], matches: [WindowIdentity: ServerWindow]
+    ) -> [WindowCandidate] {
         let appsByPID = Dictionary(apps.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
-        let matches = WindowMatcher.match(probes: probes, servers: servers)
         return probes.compactMap { probe in
             guard let app = appsByPID[probe.identity.pid] else { return nil }
             return WindowCandidate(probe: probe, app: app, server: matches[probe.identity])

@@ -31,6 +31,31 @@ enum WindowEnumerator {
         )
     }
 
+    /// 各屏幕上全屏窗口的帧，换算成 CG 全局坐标（原点在主屏左上）。必须在主线程调用。
+    /// - 整块屏幕；
+    /// - 刘海屏上全屏窗口默认让出摄像头那一条：扣掉顶部安全区；
+    /// - 「全屏时也显示菜单栏」打开时全屏窗口让出菜单栏：扣掉菜单栏高度。
+    ///   只在这个设置打开时才补，否则其他桌面上拉满可见区域的普通窗口会被误认成全屏。
+    static func fullScreenFrames() -> [WinRect] {
+        guard let primaryHeight = NSScreen.screens.first?.frame.height else { return [] }
+        let menuBarInFullScreen = UserDefaults.standard.bool(forKey: "AppleMenuBarVisibleInFullscreen")
+        let frames = NSScreen.screens.flatMap { screen -> [WinRect] in
+            let frame = screen.frame
+            let full = WinRect(
+                x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height
+            )
+            var insets = [screen.safeAreaInsets.top]
+            if menuBarInFullScreen {
+                insets += [frame.maxY - screen.visibleFrame.maxY, NSStatusBar.system.thickness]
+            }
+            let tops = Set(insets.map { Double($0) }.filter { $0 > 0 }).sorted()
+            return [full] + tops.map { top in
+                WinRect(x: full.x, y: full.y + top, width: full.width, height: full.height - top)
+            }
+        }
+        return frames
+    }
+
     /// 后台线程调用。对每个普通 app 并发读 AX，单个 app 卡住最多拖 `AXClient.messagingTimeout`。
     static func enumerate(apps: [AppDescriptor], ownPID: pid_t) -> EnumerationResult {
         let targets = apps.filter { $0.isRegular && $0.pid != ownPID }

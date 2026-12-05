@@ -4,19 +4,28 @@
 /// 窗口在本 App 里的身份：进程号 + AX 元素的哈希（CFHash）。
 /// 不用私有的 `_AXUIElementGetWindow`，所以没有可靠的 CGWindowID 作身份。
 public struct WindowIdentity: Hashable, Sendable, CustomStringConvertible {
-    public let pid: Int32
-    public let token: Int
-
-    public init(pid: Int32, token: Int) {
-        self.pid = pid
-        self.token = token
+    /// 身份从哪来：AX 元素的 CFHash，或（AX 从没看到过的窗口）CGWindowID。
+    /// 分开存，两种 token 无论取什么值都不会相撞。
+    public enum Source: Hashable, Sendable {
+        case ax
+        case server
     }
 
-    public var description: String { "\(pid):\(token)" }
+    public let pid: Int32
+    public let token: Int
+    public let source: Source
+
+    public init(pid: Int32, token: Int, source: Source = .ax) {
+        self.pid = pid
+        self.token = token
+        self.source = source
+    }
+
+    public var description: String { "\(pid):\(source == .ax ? "" : "cg")\(token)" }
 }
 
 /// 与 CoreGraphics 无关的矩形。坐标系约定：原点在主屏左上（AX / CG 全局坐标）。
-public struct WinRect: Equatable, Sendable {
+public struct WinRect: Hashable, Sendable {
     public var x: Double
     public var y: Double
     public var width: Double

@@ -91,6 +91,13 @@ final class WindowFilterTests: XCTestCase {
         XCTAssertEqual(reason(Fixture.candidate(server: Fixture.server(onScreen: false))), .otherSpace)
     }
 
+    func testOffScreenFullScreenWindowIsNotTreatedAsOtherSpace() {
+        let server = Fixture.server(bounds: Fixture.screen, onScreen: false)
+        let c = Fixture.candidate(probe: Fixture.probe(frame: Fixture.screen), server: server)
+        XCTAssertEqual(reason(c), .otherSpace, "不知道屏幕尺寸时照旧当作其他 Space")
+        XCTAssertNil(reason(c, Fixture.options(fullScreenFrames: [Fixture.screen])))
+    }
+
     func testUnmatchedWindowIsKeptBecauseSpaceIsUnknown() {
         XCTAssertNil(reason(Fixture.candidate(server: nil)))
     }

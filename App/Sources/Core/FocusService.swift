@@ -25,6 +25,16 @@ final class FocusService {
         }
     }
 
+    /// 只激活应用。用于没有 AX 元素的全屏窗口：系统会切到它所在的 Space。
+    /// 也走 `thread` 并递增 `generation`：作废前一次还在等待验证的聚焦，
+    /// 而且排在它可能发出的重试激活之后，不会被抢回去。
+    func activate(pid: pid_t) {
+        thread.perform { [self] in
+            generation += 1
+            DispatchQueue.main.async { Self.activate(pid: pid) }
+        }
+    }
+
     private func attempt(window: AXUIElement, pid: pid_t, generation token: Int, retriesLeft: Int) {
         guard token == generation else { return }
         raise(window)

@@ -11,7 +11,7 @@
 | 系统 | macOS 26 或更新（你的 macOS 27 + MacBook Air M4 即可）。App 的最低系统是 macOS 26.0 |
 | Xcode | Xcode 26 或更新（需要 macOS 26 SDK；Swift 6.x 编译器，工程以 Swift 5 语言模式编译） |
 | XcodeGen | `brew install xcodegen` |
-| 可选 | Apple Developer 账号（用 Apple Development 证书做稳定签名；发布时需要 Developer ID Application 证书） |
+| 签名 | 自签名证书「Suoying Signing」（`tools/make-signing-cert.sh` 生成，见第 2 节）；以后要公证再换 Developer ID Application 证书 |
 
 ```bash
 xcode-select -p                 # 确认指向 Xcode 26+
@@ -26,30 +26,44 @@ cd /path/to/app                 # 本仓库根目录
 xcodegen generate               # 生成 Suoying.xcodeproj（已在 .gitignore 里，不入库）
 ```
 
-### 方式 A：用你的开发团队签名（推荐）
+### 固定签名身份：自签名证书「Suoying Signing」（默认）
 
-辅助功能 / 屏幕录制权限是按「代码签名身份」记的。用固定的 Apple Development 证书签名，重新编译后权限不会丢。
+辅助功能 / 屏幕录制权限（TCC）按代码签名的 **designated requirement** 记账：
+
+- ad-hoc 签名（`codesign -s -`）的 requirement 是 `cdhash H"…"`，每次编译都变，系统认为是「另一个 App」，要重新授权；
+- 用证书签名时 requirement 是 `identifier "io.github.yinerx.suoying" and certificate … = H"…"`，只要还是同一张证书，**重新编译、App 内更新后权限都保留**。
+
+`project.yml` 默认用钥匙串里的「Suoying Signing」签名（Debug / Release、本机 / CI 一致）。第一次在这台 Mac 上构建前生成一次证书：
 
 ```bash
-xcodebuild -project Suoying.xcodeproj -scheme Suoying -configuration Debug \
-  -derivedDataPath build DEVELOPMENT_TEAM=你的TeamID build
-open build/Build/Products/Debug/Suoying.app
+tools/make-signing-cert.sh      # 生成并信任证书（弹一次系统密码框），p12 与口令导出到 ~/.suoying-signing/
+security find-identity -v -p codesigning | grep "Suoying Signing"   # 确认身份有效
 ```
 
-也可以 `open Suoying.xcodeproj`，在 Signing & Capabilities 里选 Team，然后 ⌘R。
-
-### 方式 B：临时 ad-hoc 签名（不需要账号）
+然后照常构建：
 
 ```bash
 xcodebuild -project Suoying.xcodeproj -scheme Suoying -configuration Debug \
-  -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
-  ENABLE_HARDENED_RUNTIME=NO build
+  -derivedDataPath build build
 open build/Build/Products/Debug/Suoying.app
+codesign -d -r- build/Build/Products/Debug/Suoying.app   # designated requirement 里应有 certificate，而不是 cdhash
 ```
 
 注意：
-- ad-hoc 签名没有 Team ID，必须关闭 Hardened Runtime（`ENABLE_HARDENED_RUNTIME=NO`）；否则 macOS 的 Library Validation 会在 `dyld` 阶段拒绝加载内嵌的 `SwitcherCore.framework`，导致 App 无法启动。
-- ad-hoc 签名每次编译后签名都会变，系统可能认为是「另一个 App」，需要在系统设置里把旧条目删掉（`−` 按钮）再重新授权。
+- 钥匙串里没有这张证书时 `xcodebuild` 会报 `No signing certificate "Suoying Signing" found`，先运行上面的脚本。
+- 自签名证书没有 Team ID，所以 Hardened Runtime 保持关闭（`project.yml` 里 `ENABLE_HARDENED_RUNTIME: NO`）；否则 Library Validation 会在 `dyld` 阶段拒绝内嵌的 `SwitcherCore.framework`，App 启动即退。
+- **从 ad-hoc 构建切换过来时需要最后一次重新授权**：在系统设置里把旧的「梭影 / Suoying」条目删掉（`−` 按钮），再按引导授权。之后再构建不用重新授权。
+- 请备份 `~/.suoying-signing/`。换了证书，所有用户都要重新授权一次。
+- 自签名证书不能公证。下载的发布版首次打开需在「系统设置 → 隐私与安全性」里允许；以后要公证时换 Developer ID 证书（第 5 节）。
+
+### 临时 ad-hoc 签名（不推荐，只用于没有证书的机器）
+
+```bash
+xcodebuild -project Suoying.xcodeproj -scheme Suoying -configuration Debug \
+  -derivedDataPath build CODE_SIGN_IDENTITY=- build
+```
+
+ad-hoc 签名每次编译后身份都会变，每次都要在系统设置里删掉旧条目再重新授权。
 
 App 是菜单栏 App（`LSUIElement`），平时没有 Dock 图标，只在菜单栏出现一个叠放窗口的图标；打开主窗口时才临时出现 Dock 图标，关窗后消失。
 
@@ -84,7 +98,7 @@ xcodebuild test -project Suoying.xcodeproj -scheme Suoying -destination 'platfor
 - `UpdatePolicyTests`：`versionCode` 整数比较（`versionName` 不参与）、`CFBundleVersion` 解析、HTTP 状态码分类、可重试回退判定、双源均失败时的错误择优、24 小时频率与时钟回拨、自动提示去重、SHA-256 校验、User-Agent 非空与默认端点。
 - `UpdateCheckerTests`：主源成功不触发备用、所有请求携带 `User-Agent` / `Accept`、网络错误 / 403 / 429 / 5xx 触发备用读取 `latest.json` 附件、404 / 非法 JSON 不触发备用、双源限流、无清单附件报无法判断、全离线（全部使用 `FakeFetcher`，不发真实网络请求）。
 - `GitHubReleaseTests`：从备用 API 的 `assets` 精确匹配 `latest.json`、缺附件不按 `tag_name` 猜版本、非 https / 空地址报错、畸形 JSON。
-- `CodeSignatureVerdictTests`：同身份通过、当前为 ad-hoc / 未签名 / 无 Team ID 判为「无法校验」、候选未签名 / ad-hoc / Bundle ID 不同 / Team ID 不同 / 未满足 designated requirement 均拒绝、无法校验时不触发 requirement 求值。
+- `CodeSignatureVerdictTests`：同身份通过、自签名证书（无 Team ID）同证书通过；当前为 ad-hoc / 未签名判为「无法校验」；候选未签名 / ad-hoc / Bundle ID 不同 / Team ID 不同（当前有 Team 而候选没有也算）/ 未满足 designated requirement（含自签名换证书）均拒绝；无法校验时不触发 requirement 求值。
 - `UpdateInstallerTests`：自动替换决策（签名一致或 ad-hoc 无法校验均允许、签名不一致拒绝、Bundle ID 不一致或缺失拒绝、目录不可写退回访达手动安装）与替换脚本生成（含单引号及特殊字符路径的 shell 转义、等待 PID、备份与失败回滚、清除 quarantine 与重新打开）。
 
 > `SwitcherCore` 只依赖标准库，`swift test` 也能在 Linux 的 Swift 工具链上跑（方案 C 改版时用 Swift 6.4.3 / Debian aarch64 跑过全部 176 项）。App 本体（AppKit / SwiftUI）只能在 Mac 上用 Xcode 编译。
@@ -113,10 +127,12 @@ Info.plist 里写了 `NSScreenCaptureUsageDescription` / `NSAccessibilityUsageDe
 
 ## 5. Developer ID 签名与公证（以后发布时做，本次未执行）
 
+目前用自签名证书「Suoying Signing」发版（第 2 节、6.1 节），不能公证。以后有 Apple Developer 账号时按本节换成 Developer ID + 公证；**换证书会让所有用户最后再重新授权一次**，此后 Developer ID 版本之间保持授权。
+
 本 App 不上 App Store（方案 4.3），走 Developer ID + 公证：
 
 - 非沙盒（`App/Suoying.entitlements` 里 `app-sandbox = false`）。理由：沙盒 App 无法用辅助功能控制其他 App 的窗口；后续 V1 计划的私有 API 也与沙盒不兼容。
-- 开启 Hardened Runtime（`ENABLE_HARDENED_RUNTIME = YES`，公证必需），不需要任何运行时例外。
+- 开启 Hardened Runtime（公证必需，届时把 `project.yml` 里的 `ENABLE_HARDENED_RUNTIME` 改回 `YES`），不需要任何运行时例外。
 
 步骤：
 
@@ -174,7 +190,16 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
      2. 用 `git log` 提取自上一个 tag 以来的提交标题作为 `changelog`，并用 `jq` 生成 `dist/latest.json`（自动转义引号与换行）。
      3. 用 `gh release create` 创建 Release，挂载固定文件名的 `dist/Suoying.zip` 与 `dist/latest.json`。
 
-> **签名提示**：当前 CI 尚未配置 Developer ID 证书，构建产物为临时 ad-hoc 签名（每次构建签名身份都不同，更新时无法比对签名身份，自动替换重启后系统权限可能需要重新授权）。**正式发版建议使用同一个 Developer ID Application 证书签名并公证**，以启用严格的签名身份校验并保持权限稳定；接入点已标注在 `.github/workflows/build.yml` 注释中（不提交任何证书或密钥）。
+> **签名**：CI 用与本机相同的自签名证书「Suoying Signing」签名，每个版本签名身份一致：用户更新后系统权限保留，App 内更新会严格比对签名身份。证书通过 GitHub secrets 提供（仓库里不提交任何证书或密钥）：
+>
+> | Secret | 内容 |
+> | --- | --- |
+> | `SUOYING_SIGNING_P12` | `base64 -i ~/.suoying-signing/suoying-signing.p12` 的输出 |
+> | `SUOYING_SIGNING_P12_PASSWORD` | `~/.suoying-signing/p12-password.txt` 的内容 |
+>
+> 推 tag 时缺少这两个 secrets，`build` job 直接失败，不会发出签名身份不一致的版本；main / PR / 手动触发缺 secrets 时退回 ad-hoc，产物名带 `-adhoc` 后缀，只作构建自检。打包步骤会检查 designated requirement 绑定了证书（`certificate leaf/root = H"…"`）。
+>
+> 从 0.0.7 及更早的 ad-hoc 版本升级时，旧版无法比对签名身份，会直接自动替换；替换后需要最后一次重新授权。
 
 ### 6.2 `latest.json` 格式与示例
 
@@ -204,7 +229,7 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
   4. 所有请求均携带非空 `User-Agent: Suoying/<versionName> (macOS)`；超时 15 秒。
 - **版本判断与下载**：严格只比较 `versionCode` 整数（`versionName` 不参与比较）；下载严格使用 `latest.json` 中的 `downloadUrl`（强制 `https`），不自行拼接地址。
 - **校验与安装**：下载到 `~/Library/Caches/io.github.yinerx.suoying/Updates/<versionCode>/`，校验可选 SHA-256，使用 `/usr/bin/ditto` 解压，核对解压出的 `Info.plist` 中 `CFBundleVersion` 与 `versionCode` 一致、且 `CFBundleIdentifier` 与当前 App 一致，再使用 `Security.framework` 公开 API（`SecCodeCopySelf`、`SecStaticCodeCreateWithPath`、`SecCodeCopySigningInformation`、`SecCodeCopyDesignatedRequirement`、`SecStaticCodeCheckValidity`）比对签名：
-  - **校验通过或仅因 ad-hoc 无法比对签名身份**：在工作目录生成独立的 bash 安装脚本并通过 `nohup` 脱离当前进程运行，退出当前 App 后等待进程结束，将当前运行路径的 App 暂存为 `.old`、用 `/usr/bin/ditto` 拷贝新版到原路径（失败时把 `.old` 移回恢复）、成功后删除 `.old` 并执行 `/usr/bin/xattr -dr com.apple.quarantine`，最后用 `/usr/bin/open` 重新打开并清理临时工作目录。替换目标始终是当前运行 App 的实际路径（`Bundle.main.bundleURL`），不写死 `/Applications`。
+  - **校验通过或仅因当前运行的是 ad-hoc / 未签名构建而无法比对签名身份**（证书签名的版本之间一律严格比对：当前版本有 Team ID 时要求 Team 相同；自签名证书没有 Team ID，由 designated requirement 绑定的证书把关）：在工作目录生成独立的 bash 安装脚本并通过 `nohup` 脱离当前进程运行，退出当前 App 后等待进程结束，将当前运行路径的 App 暂存为 `.old`、用 `/usr/bin/ditto` 拷贝新版到原路径（失败时把 `.old` 移回恢复）、成功后删除 `.old` 并执行 `/usr/bin/xattr -dr com.apple.quarantine`，最后用 `/usr/bin/open` 重新打开并清理临时工作目录。替换目标始终是当前运行 App 的实际路径（`Bundle.main.bundleURL`），不写死 `/Applications`。
   - **签名不一致或应用标识不一致**：拒绝安装，自动删除下载的临时目录并弹窗提示原因。
   - **目标所在目录不可写或启动替换脚本失败**：不崩溃，保留已解压的新版，退回访达手动安装弹窗（「无法自动替换，请手动安装」，提供「在访达中显示并退出」与「仅在访达中显示」）。
 
@@ -291,7 +316,7 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
 - [ ] 发现新版（远端 `versionCode` > 当前）时，弹窗展示新版本名、当前版本名与可滚动更新说明，提供「更新并重启」与「以后再说」。
 - [ ] 点击「更新并重启」弹出进度小窗并支持「取消」；取消后不会继续弹窗或残留文件。
 - [ ] 在可写目录运行（不限于 `/Applications`）且签名校验通过，或仅因 ad-hoc 构建无法比对签名身份时：完成下载与校验后自动替换当前运行的 App 并重新打开，且清理临时工作目录。
-- [ ] 在同一 Developer ID 签名构建上（配置证书后）：同签名新版自动替换并重启；不同 Team、篡改包或 `CFBundleIdentifier` 不一致的新包被拒绝并自动删除临时目录。
+- [ ] 在「Suoying Signing」签名的构建上：同一证书签名的新版自动替换并重启，**重启后辅助功能与屏幕录制仍是已授权**；换了证书、ad-hoc 签名、篡改包或 `CFBundleIdentifier` 不一致的新包被拒绝并自动删除临时目录。
 - [ ] 将 App 放到只读或无写入权限的目录运行并触发更新时：不崩溃，退回访达手动安装弹窗，点击「在访达中显示并退出」可在访达中定位到解压出的 `Suoying.app` 并退出当前实例。
 - [ ] 启动自动检查：开启开关且超过 24 小时（或把 `lastUpdateCheck` 调到 25 小时前）重启 App，约 30 秒后自动检查；断网时静默不弹窗；发现新版弹出一次并点「以后再说」后，再次重启不会对同一 `versionCode` 重复弹窗，但手动点「检查更新…」仍能看到新版。
 - [ ] 关闭「自动检查更新」后重启，等待 30 秒以上不会发起自动检查请求。

@@ -67,6 +67,7 @@ macOS 菜单栏小工具：按 `⌘Tab` 呼出多行大缩略图切换器，只�
   2. 仅在网络异常、403 / 429 或 5xx 等可重试失败时，回退至 GitHub Release API（`api.github.com/repos/yinerx/suoying/releases/latest`）查找名为 `latest.json` 的附件再解析（绝不拿 `tag_name` 比版本）；403 / 429 时给出「换个网络或稍后再试」的中文提示；
   3. 只比较 `versionCode` 整数判断是否有新版，只从 `latest.json` 的 `downloadUrl`（强制 `https`）下载，所有请求均带 `User-Agent: Suoying/<versionName> (macOS)`；
   4. 下载解压后校验可选 SHA-256、核对 `CFBundleVersion` 与 `CFBundleIdentifier`，并用 `Security.framework` 公开 API 比对代码签名。签名校验通过，或当前运行的是 ad-hoc / 未签名构建而无法比对签名身份时，会自动替换当前运行的 App 并重新打开；代码签名或应用标识不一致则拒绝安装并删除临时文件；目标所在目录不可写或无法启动替换脚本时，退回在访达中显示新版由用户手动安装。
+  5. 本机构建和发布版都用固定的自签名证书「Suoying Signing」签名（`tools/make-signing-cert.sh` 生成），designated requirement 绑定证书而不是 cdhash，所以重新构建、App 内更新后辅助功能与屏幕录制授权都保留；从 ad-hoc 版本切换过来时需要最后重新授权一次。见 [BUILD.md](BUILD.md#2-生成工程并构建)。
 - **自动发版**：推 tag 时由 `.github/workflows/build.yml` 自动测试、构建、生成 `latest.json` 并通过 `gh release create` 创建 Release（挂载固定文件名的 `Suoying.zip` 与 `latest.json`）。完整发版步骤、`latest.json` 字段示例与测试清单见 [BUILD.md](BUILD.md#6-发版与-app-内检查更新)。
 
 ```json
@@ -123,6 +124,7 @@ App/
   Sources/Update/          URLSession 网络层、更新控制器、下载解压准备、Security 签名检查、替换重启、进度小窗
 distribution/ExportOptions.plist   Developer ID 导出配置
 tools/make_icon.py                 占位图标生成脚本
+tools/make-signing-cert.sh         在 Mac 上生成固定签名身份「Suoying Signing」（自签名代码签名证书）
 ```
 
 ## 只用公开 API

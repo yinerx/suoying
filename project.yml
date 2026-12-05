@@ -12,7 +12,13 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     MACOSX_DEPLOYMENT_TARGET: "26.0"
-    DEVELOPMENT_TEAM: ""   # 填你自己的 Team ID（Developer ID 签名用）
+    # 固定签名身份：自签名证书「Suoying Signing」（tools/make-signing-cert.sh 生成）。
+    # TCC 按 designated requirement 记权限：ad-hoc 的 requirement 是 cdhash，每次构建都变；
+    # 证书签名的 requirement 是「identifier + 证书」，重新构建后辅助功能 / 屏幕录制授权不丢。
+    # 钥匙串里没有这张证书时 xcodebuild 会报「No signing certificate "Suoying Signing" found」，先运行脚本。
+    CODE_SIGN_IDENTITY: "Suoying Signing"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
 
 targets:
   # 纯逻辑模块：只依赖 Foundation 与 Swift 标准库，可单测，也可用 SwiftPM（Package.swift）单独跑。
@@ -28,7 +34,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.yinerx.suoying.SwitcherCore
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
-        CODE_SIGN_STYLE: Automatic
 
   # 命令行工具 suoying：只读查询切换统计。直接编进 SwitcherCore 的源码（不链接框架），
   # 这样 ~/.local/bin 里的符号链接调用时不依赖 rpath。签名身份与 App 相同（构建时同一个 CODE_SIGN_IDENTITY）。
@@ -89,19 +94,12 @@ targets:
         CURRENT_PROJECT_VERSION: "7"
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/Suoying.entitlements
-        CODE_SIGN_STYLE: Automatic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         COMBINE_HIDPI_IMAGES: YES
-        # Developer ID 签名在导出归档时完成（distribution/ExportOptions.plist，见 BUILD.md），
-        # 这里不写死证书，没有证书的机器也能编 Debug / Release。
-      configs:
-        Debug:
-          # 本地无证书 ad-hoc 调试时若开启 Hardened Runtime，Library Validation 会拒绝内嵌的 ad-hoc SwitcherCore.framework。
-          ENABLE_HARDENED_RUNTIME: NO
-        Release:
-          # 公证要求开启 Hardened Runtime（配合 Developer ID 证书使用）；
-          # CI 无证书 ad-hoc 构建通过命令行显式传 ENABLE_HARDENED_RUNTIME=NO 覆盖。
-          ENABLE_HARDENED_RUNTIME: YES
+        # 自签名证书没有 Team ID：开启 Hardened Runtime 时 Library Validation 只认同 Team ID 的库，
+        # 会在 dyld 阶段拒绝内嵌的 SwitcherCore.framework，App 启动即退。所以 Debug / Release 都关闭。
+        # 以后换成 Developer ID 证书 + 公证时再打开（公证要求 Hardened Runtime），见 BUILD.md 第 5 节。
+        ENABLE_HARDENED_RUNTIME: NO
 
 schemes:
   Suoying:

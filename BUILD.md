@@ -98,7 +98,9 @@ tools/install-ui-dev.sh     # 打包到 ~/Library/Application Support/io.github.
 log stream --level debug --predicate 'subsystem == "io.github.yinerx.suoying" && category == "nsh"'
 ```
 
-**Linux 上看界面截图**（不需要 Mac）：`tools/ui-snapshots.sh` 用 SwitcherCore 现算 12 个场景（深 / 浅 × 玻璃 / 宣纸、1 / 8 / 30 扇窗、空、同应用、增强对比度、减少透明度、无缩略图）的状态，在 Xvfb 下渲染到 `ui/.snapshots/*.png`。GTK 后端画不出 Liquid Glass，玻璃用半透明底近似，玻璃质感以 Mac 实机为准。
+权限引导窗也跟着这个开关：开着 nsh 时引导页由 `ui/` 的 onboarding 页渲染（`NshOnboardingHost`），SF Symbols 与 App 图标由宿主画成 PNG 传给界面；窗口高度跟内容走，回车等同「完成」。nsh 加载失败时自动退回 SwiftUI 版。
+
+**Linux 上看界面截图**（不需要 Mac）：`tools/ui-snapshots.sh` 用 SwitcherCore 现算切换面板 12 个场景（深 / 浅 × 玻璃 / 宣纸、1 / 8 / 30 扇窗、空、同应用、增强对比度、减少透明度、无缩略图）与权限引导页 6 个场景（未授权 / 部分 / 全部、深浅色、增强对比度）的状态，在 Xvfb 下渲染到 `ui/.snapshots/*.png`；另跑一组无头交互测试（引导页按钮回传的消息、内容高度）。GTK 后端画不出 Liquid Glass，玻璃用半透明底近似，玻璃质感以 Mac 实机为准。
 
 ## 3. 单元测试
 
@@ -128,10 +130,12 @@ xcodebuild test -project Suoying.xcodeproj -scheme Suoying -destination 'platfor
 - `UpdateCheckerTests`：主源成功不触发备用、所有请求携带 `User-Agent` / `Accept`、网络错误 / 403 / 429 / 5xx 触发备用读取 `latest.json` 附件、404 / 非法 JSON 不触发备用、双源限流、无清单附件报无法判断、全离线（全部使用 `FakeFetcher`，不发真实网络请求）。
 - `GitHubReleaseTests`：从备用 API 的 `assets` 精确匹配 `latest.json`、缺附件不按 `tag_name` 猜版本、非 https / 空地址报错、畸形 JSON。
 - `CodeSignatureVerdictTests`：同身份通过、自签名证书（无 Team ID）同证书通过；当前为 ad-hoc / 未签名判为「无法校验」；候选未签名 / ad-hoc / Bundle ID 不同 / Team ID 不同（当前有 Team 而候选没有也算）/ 未满足 designated requirement（含自签名换证书）均拒绝；无法校验时不触发 requirement 求值。
-- `SwitcherUIStateTests` / `SwitcherUIMessageTests` / `UISourcePolicyTests`：nsh 界面协议（状态 JSON 字段、选中夹紧、外观与尺寸映射、文案）、界面回传消息解析（只收非负整数）、界面来源优先级（开发目录只在 Debug 生效）。
+- `SwitcherUIStateTests` / `SwitcherUIMessageTests` / `UISourcePolicyTests`：nsh 界面协议（状态 JSON 字段、选中夹紧、外观与尺寸映射、文案）、界面回传消息解析（只收非负整数）、界面来源优先级（开发目录只在 Debug 生效；签名包只有比自带界面新才用）。
+- `UIPackageReleaseParsingTests` / `UIPackageUpdatePolicyTests` / `UIPackageVersionTests`：`latest.json` 的 `ui` 段（CI 写出的形状、`minHostApi` 缺省、哈希大小写、任何字段不对都忽略且不影响 App 更新）、只换界面的决策（比已装和自带都新、App 新版优先、宿主协议不够、回滚过的 build 不再装）。
+- `OnboardingUIStateTests` / `OnboardingUIMessageTests`：nsh 权限引导页的状态 JSON 与回传消息（权限种类、内容高度范围）。
 - `UpdateInstallerTests`：自动替换决策（签名一致或 ad-hoc 无法校验均允许、签名不一致拒绝、Bundle ID 不一致或缺失拒绝、目录不可写退回访达手动安装）与替换脚本生成（含单引号及特殊字符路径的 shell 转义、等待 PID、备份与失败回滚、清除 quarantine 与重新打开）。
 
-> `SwitcherCore` 只依赖标准库，`swift test` 也能在 Linux 的 Swift 工具链上跑（nsh 重构分支用 Swift 6.4.3 / Debian aarch64 跑过全部 226 项）。App 本体（AppKit / SwiftUI）只能在 Mac 上用 Xcode 编译。
+> `SwitcherCore` 只依赖标准库，`swift test` 也能在 Linux 的 Swift 工具链上跑（nsh 重构分支用 Swift 6.4.3 / Debian aarch64 跑过全部 253 项）。App 本体（AppKit / SwiftUI）只能在 Mac 上用 Xcode 编译。
 
 ## 4. 权限（首次运行必做）
 

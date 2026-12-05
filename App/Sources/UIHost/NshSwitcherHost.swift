@@ -35,12 +35,6 @@ final class NshSwitcherHost {
     /// 新加载的签名包要在这段时间内画出首帧，否则换回上一版。
     private static let packageHealthTimeout: TimeInterval = 10
 
-    #if DEBUG
-    private static let isDebugBuild = true
-    #else
-    private static let isDebugBuild = false
-    #endif
-
     /// 建不出界面或所有来源都加载失败时返回 nil，调用方退回 SwiftUI。
     static func make(model: SwitcherViewModel, size: CGSize) -> NshSwitcherHost? {
         let dataDirectory = UIPaths.dataDirectory
@@ -71,7 +65,7 @@ final class NshSwitcherHost {
     private func start() {
         // objectWillChange 在值变化之前触发：下一轮 run loop 再读，拿到的是新值，且多次变化只推一次。
         observation = model.objectWillChange.sink { [weak self] _ in self?.scheduleFlush() }
-        if Self.isDebugBuild {
+        if UISourceLoader.isDebugBuild {
             devWatcher = DevelopmentWatcher(directory: UIPaths.developmentDirectory) { [weak self] in
                 self?.reloadFromDevelopment()
             }
@@ -100,15 +94,9 @@ final class NshSwitcherHost {
 
     @discardableResult
     private func loadFirstAvailable() -> Bool {
-        let candidates = UISourcePolicy.candidates(
-            isDebugBuild: Self.isDebugBuild,
-            hasDevelopmentBundle: UIPaths.exists(UIPaths.developmentBundle),
-            packageBuild: UIPackageStore.installed?.build,
-            hasBundled: UIPaths.exists(UIPaths.bundledBundle),
-            bundledBuild: UIPackageStore.bundled?.build
-        )
+        let candidates = UISourceLoader.candidates()
         cancelPackageProbe()
-        try? surface.setParams(json: Self.launchParams)
+        try? surface.setParams(json: UISourceLoader.launchParams(route: "switcher"))
         for candidate in candidates where load(candidate) {
             source = candidate
             return true
@@ -132,22 +120,9 @@ final class NshSwitcherHost {
     }
 
     private func perform(_ candidate: UISource) throws {
-        switch candidate {
-        case .development:
-            try surface.loadDevelopment(bundleJS: UIPaths.developmentBundle)
-        case .package:
-            let info = try surface.loadPackage(
-                at: UIPaths.installedPackage,
-                rootPublicKey: UIPaths.rootPublicKey ?? "",
-                trustDirectory: UIPaths.trustDirectory,
-                assetsRoot: UIPaths.packageAssets
-            )
-            log.info("nsh UI package \(info, privacy: .public)")
-            startPackageProbe()
-        case .bundled:
-            guard let bundle = UIPaths.bundledBundle else { throw NshSurface.BridgeError(message: "no bundled UI") }
-            try surface.loadBundled(bundle: bundle)
-        }
+        guard let info = try UISourceLoader.load(candidate, into: surface) else { return }
+        log.info("nsh UI package \(info, privacy: .public)")
+        startPackageProbe()
     }
 
     // MARK: 签名包健康检查
@@ -192,10 +167,6 @@ final class NshSwitcherHost {
             source = .development
             scheduleFlush()
         }
-    }
-
-    private static var launchParams: String {
-        #"{"route":"switcher","protocol":\#(SwitcherUIState.protocolVersion)}"#
     }
 
     // MARK: 推送状态

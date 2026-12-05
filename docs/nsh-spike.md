@@ -92,11 +92,34 @@ nsh verify --root keys/root.pub ui.nshpkg
 
 ## 待 Mac 实测（下一步）
 
-1. 装 Rust 目标与 nsh 0.8.1（BUILD.md 第 1 节），`xcodegen generate`，构建 Debug。编译 / 链接报错直接贴回来。
-2. 菜单栏勾上「nsh 界面（实验，重启后生效）」，退出重开。
-3. 逐项对照：
-   - **1 / 1b**：⌘Tab 出面板；背景透明（看得到托盘外的桌面）；全屏应用上也能弹出；面板出现时原前台应用不失焦；Esc / 方向键 / 悬停 / 点击都正常。
+按顺序做，前一步不过就先停下来贴日志。
+
+1. **构建**：装 Rust 目标与 nsh 0.8.1（BUILD.md 第 1 节），`xcodegen generate`，构建 Debug。编译 / 链接报错直接贴回来（Swift 宿主与 Rust 桥接都没在 Mac 上编译过）。
+2. **打开 nsh 界面**：菜单栏勾上「nsh 界面（实验，重启后生效）」，退出重开。
+3. **切换面板逐项对照**：
+   - **1 / 1b**：⌘Tab 出面板；背景透明（看得到托盘外的桌面）；全屏应用上也能弹出；面板出现时原前台应用不失焦；Esc / 方向键 / 悬停 / 点击都正常；Console 里没有「需要 `<Window>`」之类的报错。
    - **5**：托盘、凝实芯、选中光晕是不是 Liquid Glass；和 SwiftUI 版各截一张图（深 / 浅 × 玻璃 / 宣纸）。
    - **6**：`log stream --level debug --predicate 'subsystem == "io.github.yinerx.suoying" && category == "nsh"'`，看 `present` 的毫秒数；切回 SwiftUI 版主观对比。
-4. 开发循环：改 `ui/src/palette.ts` 里一个颜色 → `tools/install-ui-dev.sh` → 运行中的 Debug 版自动生效，系统设置里辅助功能 / 屏幕录制条目不变。
-5. 第 2 项（签名包从 `.app` 外加载）需要先生成 UI 签名密钥，放到下一步，与第 4 阶段的独立更新一起做。
+4. **权限引导页**：菜单「权限与引导…」（或首次启动）打开引导窗：
+   - 符号、App 图标、深浅色正确；
+   - 窗口高度贴合内容，授权状态变化时跟着变；
+   - 「请求授权」「打开系统设置」「重新启动」「完成」都能用，回车 = 完成。
+5. **开发循环**：
+   - 改 `ui/src/palette.ts` 里一个颜色，运行 `tools/install-ui-dev.sh`，运行中的 Debug 版应自动生效；
+   - 系统设置里辅助功能 / 屏幕录制条目不变。
+6. **第 2 项：签名包从 `.app` 外加载**：
+   1. 运行 `tools/make-ui-keys.sh`，然后重新 `xcodegen generate` 并构建（根公钥进了 App）。
+   2. 把 `ui/nsh.json` 的 `build` 临时改成 2，打包签名：
+      ```bash
+      nsh publish ui --key ~/.suoying-signing/ui/release.secret --cert ~/.suoying-signing/ui/release.cert -o /tmp/ui.nshpkg
+      ```
+   3. 放进安装目录：
+      ```bash
+      D=~/Library/Application\ Support/io.github.yinerx.suoying/ui
+      mkdir -p "$D"
+      cp /tmp/ui.nshpkg "$D/current.nshpkg"
+      echo '{"version":"0.1.0","build":2}' > "$D/current.json"
+      ```
+   4. 删掉开发目录 `ui-dev/`，重启梭影。日志里应看到 `loaded from package` 与 `package accepted`。
+   5. 再把 `current.nshpkg` 改坏一个字节、重启，应该退回自带界面（日志 `rolled back`）。
+   6. 测完把 `nsh.json` 的 build 改回去。

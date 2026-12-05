@@ -102,6 +102,7 @@ Sources/SwitcherCore/    纯逻辑（只依赖 Foundation 与 Swift 标准库）
   SwitcherUIState.swift    nsh 界面协议：宿主推给界面的状态 JSON、界面回传的消息
   UISource.swift           界面引擎开关（SwiftUI / nsh）与界面来源优先级
   UIPackageUpdate.swift    latest.json 的 ui 段与「只换界面」的更新决策
+  OnboardingUIState.swift  nsh 权限引导页协议：状态 JSON 与回传消息
 Tests/SwitcherCoreTests/ XCTest 单测
 App/
   Info.plist, Suoying.entitlements
@@ -113,9 +114,10 @@ App/
                            （SwitcherViews 根视图与网格 / SwitcherSpotlightBar 朱批聚焦栏 /
                             SwitcherWindowCard 卡片 / SwitcherEmptyState 空状态 / SwitcherMetrics 尺寸与动效）
   Sources/Update/          URLSession 网络层、更新控制器、下载解压准备、Security 签名检查、替换重启、进度小窗、界面包静默更新（UIPackageUpdater）
-  Sources/UIHost/          nsh 界面宿主（实验）：桥接封装 NshSurface、界面来源与路径、缩略图 / 图标落盘、状态推送
+  Sources/UIHost/          nsh 界面宿主（实验）：桥接封装 NshSurface、界面来源选择与加载、签名界面包的安装 / 回滚、
+                           缩略图 / 图标落盘、切换面板与权限引导页两个宿主
 bridge/                  Rust 静态库：把 nsh 的 macOS AppView 以 C ABI 暴露给 Swift（import SuoyingUIBridge）
-ui/                      nsh 界面工程（TSX）：切换面板，逐项移植自 Sources/Switcher 的 SwiftUI 视图
+ui/                      nsh 界面工程（TSX）：切换面板与权限引导页，逐项移植自现有 SwiftUI 视图；tests/ 是截图与交互测试
 distribution/ExportOptions.plist   Developer ID 导出配置
 tools/make_icon.py                 占位图标生成脚本
 tools/make-signing-cert.sh         在 Mac 上生成固定签名身份「Suoying Signing」（自签名代码签名证书）
@@ -124,6 +126,7 @@ tools/build-ui.sh                  把 ui/ 打包成 bundle.js + app.json + capa
 tools/install-ui-dev.sh            只改界面时：打包到开发目录，运行中的 Debug 版自动重新加载
 tools/ui-snapshots.sh              Linux 上把界面渲染成截图（ui-fixtures 生成状态、make_ui_fixture_images.py 生成假图）
 docs/nsh-spike.md                  nsh 可行性探针记录与待 Mac 实测项
+docs/HANDOFF-nsh.md                nsh 重构的交接说明：架构、数据流、开发循环、发版、待办
 ```
 
 ## 只用公开 API

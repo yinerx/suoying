@@ -1,7 +1,7 @@
 #!/bin/bash
 # 在 Linux 上把 nsh 界面渲染成截图，检查 UI 改动（不需要 Mac）。
 #
-#   tools/ui-snapshots.sh            # 全部场景 → ui/.snapshots/*.png
+#   tools/ui-snapshots.sh            # 全部场景（切换面板 12 个 + 权限引导页 6 个）→ ui/.snapshots/*.png
 #   SNAPSHOT=dark tools/ui-snapshots.sh   # 只跑名字里含 dark 的场景
 #
 # 需要：nsh CLI（与 bridge/Cargo.toml 同版本）、Swift（生成状态）、python3、xvfb-run，
@@ -25,11 +25,17 @@ swift_cmd() {
 STATES_JSON="$GEN/states.json"
 (cd "$ROOT" && swift_cmd run --scratch-path "${SWIFT_SCRATCH:-$ROOT/.build}" -q suoying-ui-fixtures) > "$STATES_JSON"
 { printf '// 由 tools/ui-fixtures 生成，不要手改。\nexport const fixtures = '; cat "$STATES_JSON"; printf ';\n'; } > "$GEN/states.ts"
+(cd "$ROOT" && swift_cmd run --scratch-path "${SWIFT_SCRATCH:-$ROOT/.build}" -q suoying-ui-fixtures onboarding) > "$GEN/onboarding.json"
+{ printf '// 由 tools/ui-fixtures 生成，不要手改。\nexport const onboardingFixtures = '; cat "$GEN/onboarding.json"; printf ';\n'; } > "$GEN/onboarding.ts"
 
 # 2. 假缩略图与图标。
 python3 "$ROOT/tools/make_ui_fixture_images.py" "$GEN/images.ts"
 
 # 3. 截图。
 cd "$ROOT/ui"
-xvfb-run -a -s "-screen 0 2560x1600x24" nsh test tests/snapshots.test.tsx --target linux
+# 交互测试无头运行（要模拟宿主的处理函数，--target linux 不支持）。
+nsh test tests/onboarding.logic.test.tsx
+for suite in tests/snapshots.test.tsx tests/onboarding.test.tsx; do
+  xvfb-run -a -s "-screen 0 2560x1600x24" nsh test "$suite" --target linux
+done
 ls -1 "$ROOT/ui/.snapshots"

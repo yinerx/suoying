@@ -1,16 +1,38 @@
-// 梭影的 nsh 界面入口。由 Swift 宿主（App/Sources/UIHost/NshSwitcherHost.swift）嵌进切换面板的 NSPanel：
-// 宿主推 `state`（SwitcherState），界面画出来后回 `frame { seq }`，悬停 / 点击回 `hover` / `click`。
+// 梭影的 nsh 界面入口，按启动参数 `route` 分两页：
+//
+// - `switcher`（默认）：由 App/Sources/UIHost/NshSwitcherHost.swift 嵌进切换面板的 NSPanel。
+//   宿主推 `state`（SwitcherState），界面画出来后回 `frame { seq }`，悬停 / 点击回 `hover` / `click`。
+// - `onboarding`：由 NshOnboardingHost.swift 嵌进权限引导窗。宿主推 `onboarding`（OnboardingState），
+//   界面回 `request` / `openSettings` / `relaunch` / `done`，以及内容高度 `layout`。
 //
 // 启动参数 `preview: true`（只在 Linux 截图测试里用）会在面板后面画一张假桌面，方便看清玻璃与投影。
 
 import { appInfo, computed, effect, host, mount, signal, untracked, View } from "nsh";
+import { Onboarding } from "./src/onboarding/Onboarding";
+import type { OnboardingState } from "./src/onboarding/protocol";
 import { Message, PROTOCOL_VERSION, type SwitcherState } from "./src/protocol";
 import { Switcher } from "./src/Switcher";
 
 type Params = { route?: string; preview?: boolean; dark?: boolean };
 
 function App() {
-  const params = host.params as Params;
+  const params = (host.params ?? {}) as Params;
+  return params.route === "onboarding" ? <OnboardingApp /> : <SwitcherApp params={params} />;
+}
+
+function OnboardingApp() {
+  const state = signal<OnboardingState | null>(null);
+  host.on("onboarding", (payload) => state.set(payload as OnboardingState));
+  host.post(Message.ready, { protocol: PROTOCOL_VERSION, ui: appInfo().version, route: "onboarding" });
+  return (
+    <View style={{ flex: 1 }}>
+      {() => (state() ? untracked(() => <Onboarding state={() => state() as OnboardingState} />) : null)}
+    </View>
+  );
+}
+
+function SwitcherApp(props: { params: Params }) {
+  const params = props.params;
   const state = signal<SwitcherState | null>(null);
   const ready = computed(() => state() !== null);
 

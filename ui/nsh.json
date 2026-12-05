@@ -5,7 +5,21 @@
   "build": 1,
   "entry": "App.tsx",
   "capabilities": {
-    "host": ["ready", "hover", "click", "frame"],
-    "fs": { "read": ["${dataDir}"] }
+    "host": [
+      "ready",
+      "hover",
+      "click",
+      "frame",
+      "request",
+      "openSettings",
+      "relaunch",
+      "done",
+      "layout"
+    ],
+    "fs": {
+      "read": [
+        "${dataDir}"
+      ]
+    }
   }
 }

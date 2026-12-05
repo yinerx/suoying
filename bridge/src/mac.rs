@@ -309,7 +309,7 @@ impl<'a> PackageArgs<'a> {
 fn verify(args: &PackageArgs) -> Result<(LoadedPackage, PublicKey), String> {
     let root = PublicKey::from_base64(args.root.trim()).map_err(|e| format!("root key: {e}"))?;
     let mut trust = TrustStore::open(args.trust_dir).map_err(|e| format!("trust store: {e}"))?;
-    trust.add_root(root.clone());
+    trust.add_root(root);
     let bytes = std::fs::read(args.package).map_err(|e| format!("{}: {e}", args.package))?;
     let package = nsh_engine::verify_package(&trust, &bytes, Path::new(args.assets_root))?;
     if package.app.id != UI_APP_ID {
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sy_ui_accept_package(ui: *mut SyUi, error: *mut *mut c_
 
 fn accept(pending: &Pending) -> Result<(), String> {
     let mut trust = TrustStore::open(&pending.trust_dir).map_err(|e| format!("trust store: {e}"))?;
-    trust.add_root(pending.root.clone());
+    trust.add_root(pending.root);
     trust.accept_receipt(&pending.receipt).map_err(|e| e.to_string())
 }
 

@@ -4,9 +4,10 @@ import Foundation
 ///
 /// - Application Support/io.github.yinerx.suoying/
 ///   - ui-dev/      开发目录：`tools/install-ui-dev.sh` 写的源码包（只有 Debug 构建读）
-///   - ui/          已安装的签名包 `current.nshpkg`、信任状态 `trust/`、包内资源 `assets/`
+///   - ui/          已安装的签名包 `current.nshpkg`（+ 版本 `current.json`）、上一版 `previous.*`（回滚用）、
+///                  信任状态 `trust/`、包内资源 `assets/`
 /// - Caches/io.github.yinerx.suoying/nsh/   界面的 `${dataDir}`：缩略图、图标文件
-/// - Suoying.app/Contents/Resources/ui/     随 App 签名的兜底包；`ui-root.pub` 是签名包的根公钥
+/// - Suoying.app/Contents/Resources/ui/     随 App 签名的兜底包（版本在 `build.json`）；`ui-root.pub` 是签名包的根公钥
 enum UIPaths {
     private static let bundleID = "io.github.yinerx.suoying"
 
@@ -18,13 +19,21 @@ enum UIPaths {
     static var developmentDirectory: URL { applicationSupport.appendingPathComponent("ui-dev", isDirectory: true) }
     static var developmentBundle: URL { developmentDirectory.appendingPathComponent("bundle.js") }
 
-    private static var installedDirectory: URL { applicationSupport.appendingPathComponent("ui", isDirectory: true) }
+    static var installedDirectory: URL { applicationSupport.appendingPathComponent("ui", isDirectory: true) }
     static var installedPackage: URL { installedDirectory.appendingPathComponent("current.nshpkg") }
+    static var installedInfo: URL { installedDirectory.appendingPathComponent("current.json") }
+    static var previousPackage: URL { installedDirectory.appendingPathComponent("previous.nshpkg") }
+    static var previousInfo: URL { installedDirectory.appendingPathComponent("previous.json") }
+    static var incomingPackage: URL { installedDirectory.appendingPathComponent("incoming.nshpkg") }
     static var trustDirectory: URL { installedDirectory.appendingPathComponent("trust", isDirectory: true) }
     static var packageAssets: URL { installedDirectory.appendingPathComponent("assets", isDirectory: true) }
 
     static var bundledBundle: URL? {
         Bundle.main.resourceURL?.appendingPathComponent("ui", isDirectory: true).appendingPathComponent("bundle.js")
+    }
+
+    static var bundledInfo: URL? {
+        Bundle.main.resourceURL?.appendingPathComponent("ui", isDirectory: true).appendingPathComponent("build.json")
     }
 
     /// 签名包的根公钥（`nsh keygen` 的 `.pub`，base64）。没有就不加载签名包。

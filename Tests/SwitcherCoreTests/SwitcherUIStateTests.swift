@@ -117,29 +117,37 @@ final class SwitcherUIMessageTests: XCTestCase {
 }
 
 final class UISourcePolicyTests: XCTestCase {
-    func testDebugPrefersDevelopmentThenPackageThenBundled() {
-        XCTAssertEqual(
-            UISourcePolicy.candidates(isDebugBuild: true, hasDevelopmentBundle: true, hasPackage: true, hasBundled: true),
-            [.development, .package, .bundled]
+    private func candidates(
+        debug: Bool = true, dev: Bool = false, package: Int? = nil, bundled: Bool = true, bundledBuild: Int? = 1
+    ) -> [UISource] {
+        UISourcePolicy.candidates(
+            isDebugBuild: debug, hasDevelopmentBundle: dev, packageBuild: package,
+            hasBundled: bundled, bundledBuild: bundledBuild
         )
+    }
+
+    func testDebugPrefersDevelopmentThenPackageThenBundled() {
+        XCTAssertEqual(candidates(dev: true, package: 2), [.development, .package, .bundled])
     }
 
     func testReleaseNeverReadsDevelopmentDirectory() {
-        XCTAssertEqual(
-            UISourcePolicy.candidates(isDebugBuild: false, hasDevelopmentBundle: true, hasPackage: false, hasBundled: true),
-            [.bundled]
-        )
+        XCTAssertEqual(candidates(debug: false, dev: true), [.bundled])
+        XCTAssertEqual(candidates(debug: false, dev: true, package: 2), [.package, .bundled])
     }
 
     func testMissingSourcesAreSkipped() {
-        XCTAssertEqual(
-            UISourcePolicy.candidates(isDebugBuild: true, hasDevelopmentBundle: false, hasPackage: true, hasBundled: false),
-            [.package]
-        )
-        XCTAssertEqual(
-            UISourcePolicy.candidates(isDebugBuild: false, hasDevelopmentBundle: false, hasPackage: false, hasBundled: false),
-            []
-        )
+        XCTAssertEqual(candidates(package: 2, bundled: false, bundledBuild: nil), [.package])
+        XCTAssertEqual(candidates(debug: false, bundled: false, bundledBuild: nil), [])
+    }
+
+    func testPackageOnlyWinsWhenNewerThanBundled() {
+        XCTAssertEqual(candidates(package: 3, bundledBuild: 2), [.package, .bundled])
+        XCTAssertEqual(candidates(package: 2, bundledBuild: 2), [.bundled], "同一版就用随 App 签名的自带包")
+        XCTAssertEqual(candidates(package: 1, bundledBuild: 2), [.bundled], "App 更新后自带的界面更新")
+    }
+
+    func testUnknownBundledBuildStillPrefersPackage() {
+        XCTAssertEqual(candidates(package: 1, bundledBuild: nil), [.package, .bundled])
     }
 
     func testEngineDefaultsToSwiftUI() {

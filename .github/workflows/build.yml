@@ -64,6 +64,22 @@ jobs:
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           "$HOME/.nsh/bin/nsh" --version
 
+      # 签名界面包的根公钥（tools/make-ui-keys.sh 生成）。仓库里没提交 App/Resources/ui-root.pub 时，
+      # 用仓库变量 SUOYING_UI_ROOT_PUB 补上；两边都没有就不内置，App 只用自带界面、不加载单独发布的界面包。
+      - name: Provide UI root public key
+        env:
+          UI_ROOT_PUB: ${{ vars.SUOYING_UI_ROOT_PUB }}
+        run: |
+          set -euo pipefail
+          if [ -f App/Resources/ui-root.pub ]; then
+            echo "ui-root.pub from repository"
+          elif [ -n "$UI_ROOT_PUB" ]; then
+            printf '%s\n' "$UI_ROOT_PUB" > App/Resources/ui-root.pub
+            echo "ui-root.pub from SUOYING_UI_ROOT_PUB"
+          else
+            echo "::warning::没有界面包根公钥：这次构建不会加载单独发布的界面包"
+          fi
+
       - name: Generate project
         run: xcodegen generate
 

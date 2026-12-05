@@ -98,6 +98,30 @@ final class NshSurface {
         return summary ?? "{}"
     }
 
+    /// 确认最近加载的签名包健康（首帧已画出）：记下它的 build，从此更早的包不再通过校验。
+    func acceptPackage() throws {
+        try call { ui, error in sy_ui_accept_package(ui, error) }
+    }
+
+    /// 只校验、不加载签名包（下载后、换上前），返回包信息（`{"id","version","build"}`）。不需要界面实例。
+    nonisolated static func verifyPackage(
+        at package: URL, rootPublicKey: String, trustDirectory: URL, assetsRoot: URL
+    ) throws -> String {
+        var info: UnsafeMutablePointer<CChar>?
+        var error: UnsafeMutablePointer<CChar>?
+        let ok = package.path.withCString { pkg in
+            rootPublicKey.withCString { key in
+                trustDirectory.path.withCString { trust in
+                    assetsRoot.path.withCString { sy_ui_verify_package(pkg, key, trust, $0, &info, &error) }
+                }
+            }
+        }
+        let summary = take(info)
+        let message = take(error)
+        guard ok else { throw BridgeError(message: message ?? "package refused") }
+        return summary ?? "{}"
+    }
+
     /// 停止引擎、释放 bridge；之后不再有回调。
     func close() {
         guard let ui else { return }
@@ -117,7 +141,7 @@ final class NshSurface {
     }
 
     /// 取出 bridge 返回的字符串并释放。
-    private static func take(_ pointer: UnsafeMutablePointer<CChar>?) -> String? {
+    nonisolated private static func take(_ pointer: UnsafeMutablePointer<CChar>?) -> String? {
         guard let pointer else { return nil }
         defer { sy_ui_string_free(pointer) }
         return String(cString: pointer)

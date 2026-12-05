@@ -8,7 +8,9 @@ import SwitcherCore
 ///
 /// - 视图模型的任何变化在同一轮 run loop 里合并成一条 `state` 事件；
 /// - 界面画完一版后 post `frame { seq }`，这里记录「推送 → 画出」的延迟（Console：category `nsh`）；
-/// - Debug 构建监视开发目录，`tools/install-ui-dev.sh` 写入后自动重新加载界面。
+/// - Debug 构建监视开发目录，`tools/install-ui-dev.sh` 写入后自动重新加载界面；
+/// - 单独安装的签名界面包：画出首帧才记下 build（防回滚），超时不出首帧就换回上一版；
+///   装好新包后（`.suoyingUIPackageInstalled`）等面板收起再热重载，不打断正在进行的切换。
 @MainActor
 final class NshSwitcherHost {
     let view: NSView
@@ -24,7 +26,14 @@ final class NshSwitcherHost {
     private var presentedSeq: Int?
     private var lastPresented = false
     private var devWatcher: DevelopmentWatcher?
+    private var installObserver: NSObjectProtocol?
+    private var reloadPending = false
+    /// 刚加载、还没确认健康的签名包：加载时的 seq，以及超时检查。
+    private var packageProbe: (afterSeq: Int, timeout: DispatchWorkItem)?
     private(set) var source: UISource?
+
+    /// 新加载的签名包要在这段时间内画出首帧，否则换回上一版。
+    private static let packageHealthTimeout: TimeInterval = 10
 
     #if DEBUG
     private static let isDebugBuild = true
@@ -67,7 +76,24 @@ final class NshSwitcherHost {
                 self?.reloadFromDevelopment()
             }
         }
+        installObserver = NotificationCenter.default.addObserver(
+            forName: .suoyingUIPackageInstalled, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.requestReload() }
+        }
         scheduleFlush()
+    }
+
+    /// 换上新界面包后重新挑来源加载；面板正显示时等它收起。
+    func requestReload() {
+        reloadPending = true
+        if !model.isPresented { reloadNow() }
+    }
+
+    private func reloadNow() {
+        reloadPending = false
+        log.info("reloading nsh UI")
+        if loadFirstAvailable() { scheduleFlush() }
     }
 
     // MARK: 加载
@@ -77,9 +103,11 @@ final class NshSwitcherHost {
         let candidates = UISourcePolicy.candidates(
             isDebugBuild: Self.isDebugBuild,
             hasDevelopmentBundle: UIPaths.exists(UIPaths.developmentBundle),
-            hasPackage: UIPaths.exists(UIPaths.installedPackage) && UIPaths.rootPublicKey != nil,
-            hasBundled: UIPaths.exists(UIPaths.bundledBundle)
+            packageBuild: UIPackageStore.installed?.build,
+            hasBundled: UIPaths.exists(UIPaths.bundledBundle),
+            bundledBuild: UIPackageStore.bundled?.build
         )
+        cancelPackageProbe()
         try? surface.setParams(json: Self.launchParams)
         for candidate in candidates where load(candidate) {
             source = candidate
@@ -97,6 +125,8 @@ final class NshSwitcherHost {
             return true
         } catch {
             log.error("nsh UI \(candidate.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            // 签名包加载失败：换回上一版再试一次（上一版的 build 没被顶掉，仍能通过校验）。
+            if candidate == .package, UIPackageStore.rollback() { return load(candidate) }
             return false
         }
     }
@@ -113,10 +143,46 @@ final class NshSwitcherHost {
                 assetsRoot: UIPaths.packageAssets
             )
             log.info("nsh UI package \(info, privacy: .public)")
+            startPackageProbe()
         case .bundled:
             guard let bundle = UIPaths.bundledBundle else { throw NshSurface.BridgeError(message: "no bundled UI") }
             try surface.loadBundled(bundle: bundle)
         }
+    }
+
+    // MARK: 签名包健康检查
+
+    private func startPackageProbe() {
+        let timeout = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.packageProbeTimedOut() }
+        }
+        packageProbe = (afterSeq: seq, timeout: timeout)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.packageHealthTimeout, execute: timeout)
+    }
+
+    private func cancelPackageProbe() {
+        packageProbe?.timeout.cancel()
+        packageProbe = nil
+    }
+
+    /// 新包画出了加载之后推的状态：确认健康，记下 build。
+    private func confirmPackageIfProbing(drawn: Int) {
+        guard let probe = packageProbe, drawn > probe.afterSeq else { return }
+        cancelPackageProbe()
+        do {
+            try surface.acceptPackage()
+            log.info("nsh UI package accepted")
+        } catch {
+            log.error("accept UI package failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func packageProbeTimedOut() {
+        guard packageProbe != nil else { return }
+        packageProbe = nil
+        log.error("nsh UI package drew no frame in \(Self.packageHealthTimeout)s, rolling back")
+        UIPackageStore.rollback()
+        reloadNow()
     }
 
     private func reloadFromDevelopment() {
@@ -144,6 +210,9 @@ final class NshSwitcherHost {
 
     private func flush() {
         flushScheduled = false
+        if reloadPending && !model.isPresented {
+            reloadNow()
+        }
         storeImages()
         seq += 1
         let state = makeState()
@@ -216,7 +285,10 @@ final class NshSwitcherHost {
         case SwitcherUIMessage.click:
             if let index = SwitcherUIMessage.index(fromJSON: json) { model.pointerClicked(index) }
         case SwitcherUIMessage.frame:
-            if let drawn = SwitcherUIMessage.seq(fromJSON: json) { noteFrame(drawn) }
+            if let drawn = SwitcherUIMessage.seq(fromJSON: json) {
+                noteFrame(drawn)
+                confirmPackageIfProbing(drawn: drawn)
+            }
         case SwitcherUIMessage.ready:
             log.info("nsh UI ready: \(json, privacy: .public)")
             scheduleFlush()
@@ -233,6 +305,11 @@ final class NshSwitcherHost {
         log.info("nsh frame seq=\(drawn) \(kind, privacy: .public) \(ms, format: .fixed(precision: 1)) ms")
         sentAt = sentAt.filter { $0.key > drawn }
     }
+}
+
+extension Notification.Name {
+    /// `UIPackageUpdater` 换上了新的签名界面包。
+    static let suoyingUIPackageInstalled = Notification.Name("io.github.yinerx.suoying.uiPackageInstalled")
 }
 
 /// Debug 构建：监视开发目录，有写入就（去抖后）回调。目录不存在时先建出来。

@@ -44,10 +44,18 @@ bool sy_ui_load_bundled(SyUi *_Nonnull ui, const char *_Nonnull bundle_path, con
                         char *_Nullable *_Nullable error);
 
 /// 校验并加载签名包；root_public_key 是 base64（nsh keygen 的 .pub 内容）。
-/// 成功时 info 为 {"id","version","build"}。
+/// 成功时 info 为 {"id","version","build"}。不记下 build：确认健康后调 sy_ui_accept_package。
 bool sy_ui_load_package(SyUi *_Nonnull ui, const char *_Nonnull package_path, const char *_Nonnull root_public_key,
                         const char *_Nonnull trust_dir, const char *_Nonnull assets_root,
                         char *_Nullable *_Nullable info, char *_Nullable *_Nullable error);
+
+/// 确认最近加载的签名包健康（首帧已画出），记下它的 build（防回滚）。没有待确认的包时返回 true。
+bool sy_ui_accept_package(SyUi *_Nonnull ui, char *_Nullable *_Nullable error);
+
+/// 只校验、不加载签名包（下载后、换上前用）；任何线程可调用。成功时 info 为 {"id","version","build"}。
+bool sy_ui_verify_package(const char *_Nonnull package_path, const char *_Nonnull root_public_key,
+                          const char *_Nonnull trust_dir, const char *_Nonnull assets_root,
+                          char *_Nullable *_Nullable info, char *_Nullable *_Nullable error);
 
 /// 停止引擎并释放；之后不再有回调。
 void sy_ui_destroy(SyUi *_Nullable ui);

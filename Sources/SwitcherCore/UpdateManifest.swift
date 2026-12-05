@@ -9,7 +9,8 @@ import Foundation
 ///   "versionName": "0.0.2",
 ///   "changelog": "- 修复……",
 ///   "downloadUrl": "https://github.com/yinerx/suoying/releases/download/0.0.2/Suoying.zip",
-///   "sha256": "…", "minimumSystemVersion": "26.0", "publishedAt": "2026-12-01T08:00:00Z"
+///   "sha256": "…", "minimumSystemVersion": "26.0", "publishedAt": "2026-12-01T08:00:00Z",
+///   "ui": { … }   // 可选：只换界面的 nsh 签名包，见 UIPackageRelease
 /// }
 /// ```
 public struct UpdateManifest: Equatable, Sendable {
@@ -24,10 +25,13 @@ public struct UpdateManifest: Equatable, Sendable {
     public let sha256: String?
     public let minimumSystemVersion: String?
     public let publishedAt: String?
+    /// 可选：单独发布的界面包。格式不对时为 nil，不影响 App 更新。
+    public let ui: UIPackageRelease?
 
     public init(
         versionCode: Int, versionName: String, changelog: String, downloadURL: URL,
-        sha256: String? = nil, minimumSystemVersion: String? = nil, publishedAt: String? = nil
+        sha256: String? = nil, minimumSystemVersion: String? = nil, publishedAt: String? = nil,
+        ui: UIPackageRelease? = nil
     ) {
         self.versionCode = versionCode
         self.versionName = versionName
@@ -36,6 +40,7 @@ public struct UpdateManifest: Equatable, Sendable {
         self.sha256 = sha256
         self.minimumSystemVersion = minimumSystemVersion
         self.publishedAt = publishedAt
+        self.ui = ui
     }
 }
 
@@ -85,7 +90,7 @@ private struct ManifestPayload: Decodable {
     let manifest: UpdateManifest
 
     enum CodingKeys: String, CodingKey {
-        case versionCode, versionName, changelog, downloadUrl, sha256, minimumSystemVersion, publishedAt
+        case versionCode, versionName, changelog, downloadUrl, sha256, minimumSystemVersion, publishedAt, ui
     }
 
     init(from decoder: Decoder) throws {
@@ -99,7 +104,8 @@ private struct ManifestPayload: Decodable {
             ),
             sha256: fields.optionalString(.sha256),
             minimumSystemVersion: fields.optionalString(.minimumSystemVersion),
-            publishedAt: fields.optionalString(.publishedAt)
+            publishedAt: fields.optionalString(.publishedAt),
+            ui: fields.uiRelease()
         )
     }
 }
@@ -133,6 +139,12 @@ private struct ManifestFields {
         guard isPresent(key), let value = try? container.decode(String.self, forKey: key) else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// `ui` 段：缺失、null 或任何字段不对都返回 nil。
+    func uiRelease() -> UIPackageRelease? {
+        guard isPresent(.ui) else { return nil }
+        return (try? container.decode(UIPackageReleasePayload.self, forKey: .ui))?.release
     }
 
     /// 整数，或者内容是整数的字符串（容忍 `"2"`）；不接受负数和小数。

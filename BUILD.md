@@ -263,6 +263,39 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
   - **签名不一致或应用标识不一致**：拒绝安装，自动删除下载的临时目录并弹窗提示原因。
   - **目标所在目录不可写或启动替换脚本失败**：不崩溃，保留已解压的新版，退回访达手动安装弹窗（「无法自动替换，请手动安装」，提供「在访达中显示并退出」与「仅在访达中显示」）。
 
+### 6.4 只更新界面（nsh 签名界面包，不换 App、不重新授权）
+
+切换面板用 nsh 界面时，界面可以单独发布：已安装的梭影在检查更新时静默下载、校验后热重载，不弹窗、不重启，系统授权不受影响。
+
+**一次性准备**（需要 nsh CLI 0.8.1）：
+
+```bash
+tools/make-ui-keys.sh
+```
+
+- 在 `~/.suoying-signing/ui/` 生成根密钥与发布密钥，以及只允许签 `io.github.yinerx.suoying.ui` 的发布证书（3 年；到期前 `tools/make-ui-keys.sh --renew`）。**`root.secret` 请离线备份**，丢失就只能换根公钥、发新 App。
+- 根公钥复制到 `App/Resources/ui-root.pub`：App 只信任它签过的界面包。公钥不是秘密，可以提交；不提交的话把同样的内容填进仓库变量 `SUOYING_UI_ROOT_PUB`，CI 构建时补上。没有根公钥的构建不加载单独发布的界面包，只用自带界面。
+- 按脚本提示添加 secrets `SUOYING_UI_RELEASE_SECRET`、`SUOYING_UI_RELEASE_CERT`。
+
+**发布一版界面**：
+
+1. 把 `ui/nsh.json` 的 `build` 加一（`version` 按需改），提交并推到 `main`。
+2. 打 tag `ui-<build>` 并推送，例如 `git tag ui-2 && git push origin ui-2`。
+3. `.github/workflows/ui-release.yml` 自动：
+   - 核对 tag 与 `build` 一致，`nsh publish` 签名打包，并用根公钥 `nsh verify` 验一遍；
+   - 建一个**不标为 latest** 的 Release `ui-<build>`，挂上 `Suoying-UI.nshpkg`；
+   - 在当前最新 App Release 的 `latest.json` 里写入 `ui` 段（`version`、`build`、`minHostApi`、`downloadUrl`、`sha256`）。
+
+改了宿主协议（`ui/src/protocol.ts` 的 `PROTOCOL_VERSION` 与 `SwitcherUIState.protocolVersion`）的界面需要新 App，按 6.1 正常发 App 版本，不要走这里。
+
+**App 里的行为**（`UIPackageUpdater`、`UIPackageStore`，策略在 `UIPackageUpdatePolicy`）：
+
+- 只在菜单里开着 nsh 界面时才更新；有 App 新版时让位给 App 更新。
+- 界面包的 `build` 要比已安装的、也比 App 自带的（`Resources/ui/build.json`）新；`minHostApi` 不超过宿主协议版本；装坏回滚过的 build 不再自动装。
+- 下载 → 核对 sha256 → nsh 签名校验（内置根公钥、证书、吊销、防回滚）→ 原子换上，旧版留作 `previous.nshpkg` → 面板收起时热重载。
+- 新包要在 10 秒内画出首帧才记下它的 build；加载失败或超时就换回上一版（没有上一版就退回自带界面），这个 build 记为已拒绝。
+- App 更新后，自带界面不比已安装的界面包旧时，以自带界面为准。
+
 ## 7. 手动测试清单（MVP）
 
 准备：开 3 个以上 App，其中一个 App 开 2 扇窗口；最小化 1 扇；隐藏 1 个 App（⌘H）；另建一个桌面（Space）放 1 扇窗口。

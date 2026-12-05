@@ -27,16 +27,19 @@ public enum UISourcePolicy {
     /// 按优先级列出要尝试的来源，宿主逐个尝试，前一个加载失败就退到下一个。
     ///
     /// - Release 构建不读开发目录：那里的文件谁都能改，而这个进程有辅助功能权限。
-    /// - 签名包优先于内置包：内置包只是兜底，UI 单独更新后以签名包为准。
+    /// - 已安装的签名包只有比 App 自带的新才用：App 更新后自带的界面更新，旧的单独包就让位。
+    ///   自带包的 build 读不到时（旧构建没写 build.json）仍优先签名包。
+    /// - `packageBuild` 为 nil 表示没有可用的签名包（没装，或 App 里没有根公钥）。
     public static func candidates(
         isDebugBuild: Bool,
         hasDevelopmentBundle: Bool,
-        hasPackage: Bool,
-        hasBundled: Bool
+        packageBuild: Int?,
+        hasBundled: Bool,
+        bundledBuild: Int?
     ) -> [UISource] {
         var sources: [UISource] = []
         if isDebugBuild && hasDevelopmentBundle { sources.append(.development) }
-        if hasPackage { sources.append(.package) }
+        if let packageBuild, !hasBundled || packageBuild > (bundledBuild ?? -1) { sources.append(.package) }
         if hasBundled { sources.append(.bundled) }
         return sources
     }

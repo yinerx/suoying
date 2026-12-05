@@ -1,0 +1,133 @@
+name: UI Release
+
+# 只发界面、不发 App：推 tag `ui-<build>`（<build> 等于 ui/nsh.json 的 "build"）。
+#
+# 1. 用 nsh CLI（与 bridge/Cargo.toml 同版本）把 ui/ 打成签名包 Suoying-UI.nshpkg，发布密钥来自 secrets；
+#    用根公钥（App/Resources/ui-root.pub 或仓库变量 SUOYING_UI_ROOT_PUB）验一遍。
+# 2. 建一个不标为 latest 的 Release `ui-<build>` 挂上包（App 的「最新版」仍指向 App 的 Release）。
+# 3. 改写当前最新 App Release 的 latest.json，写入 `ui` 段。已装的 App 下次检查更新时静默下载、
+#    校验 sha256 与签名后热重载界面；不重启、不换 App、不重新授权。
+#
+# 发布前先把 ui/nsh.json 的 build 加一（version 按需改）并提交，再打 tag。
+# 界面改了宿主协议（ui/src/protocol.ts 的 PROTOCOL_VERSION）时不要走这里：那需要新 App，正常发 App 版本。
+on:
+  push:
+    tags: ["ui-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      NSH_VERSION: v0.8.1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install nsh CLI
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          base="https://github.com/longbridge/nsh/releases/download/$NSH_VERSION"
+          curl -fsSLO "$base/nsh-linux-x86_64.tar.gz"
+          curl -fsSLO "$base/nsh-linux-x86_64.tar.gz.sha256"
+          sha256sum -c nsh-linux-x86_64.tar.gz.sha256
+          mkdir -p "$HOME/.nsh"
+          tar xzf nsh-linux-x86_64.tar.gz -C "$HOME/.nsh" --strip-components=1
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          "$HOME/.nsh/bin/nsh" --version
+
+      - name: Read version metadata
+        id: meta
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r '.version' ui/nsh.json)
+          build=$(jq -r '.build' ui/nsh.json)
+          protocol=$(sed -n 's/^export const PROTOCOL_VERSION = \([0-9][0-9]*\);.*/\1/p' ui/src/protocol.ts)
+          if [ "${TAG#ui-}" != "$build" ]; then
+            echo "::error::tag $TAG 与 ui/nsh.json 的 build（$build）不一致：先把 build 加一并提交，再打 ui-<build>。"
+            exit 1
+          fi
+          [[ "$build" =~ ^[0-9]+$ ]] || { echo "::error::build 不是整数：$build"; exit 1; }
+          [[ "$protocol" =~ ^[0-9]+$ ]] || { echo "::error::读不到 PROTOCOL_VERSION"; exit 1; }
+          {
+            echo "version=$version"
+            echo "build=$build"
+            echo "protocol=$protocol"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and sign the UI package
+        env:
+          RELEASE_SECRET: ${{ secrets.SUOYING_UI_RELEASE_SECRET }}
+          RELEASE_CERT: ${{ secrets.SUOYING_UI_RELEASE_CERT }}
+          UI_ROOT_PUB: ${{ vars.SUOYING_UI_ROOT_PUB }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD: ${{ steps.meta.outputs.build }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RELEASE_SECRET" ] || [ -z "$RELEASE_CERT" ]; then
+            echo "::error::缺少 secrets SUOYING_UI_RELEASE_SECRET / SUOYING_UI_RELEASE_CERT（tools/make-ui-keys.sh）"
+            exit 1
+          fi
+          keys="$RUNNER_TEMP/ui-keys"
+          mkdir -p "$keys" && chmod 700 "$keys"
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s' "$RELEASE_SECRET" | base64 -d > "$keys/release.secret"
+          printf '%s' "$RELEASE_CERT" | base64 -d > "$keys/release.cert"
+          if [ -f App/Resources/ui-root.pub ]; then
+            cp App/Resources/ui-root.pub "$keys/root.pub"
+          elif [ -n "$UI_ROOT_PUB" ]; then
+            printf '%s\n' "$UI_ROOT_PUB" > "$keys/root.pub"
+          else
+            echo "::error::没有根公钥：提交 App/Resources/ui-root.pub 或设置仓库变量 SUOYING_UI_ROOT_PUB"
+            exit 1
+          fi
+          mkdir -p dist
+          nsh publish ui --key "$keys/release.secret" --cert "$keys/release.cert" \
+            --app-version "$VERSION" --build "$BUILD" -o dist/Suoying-UI.nshpkg
+          # 与 App 内的校验同一把根公钥：验不过就不发。
+          nsh verify --root "$keys/root.pub" dist/Suoying-UI.nshpkg
+          sha256sum dist/Suoying-UI.nshpkg | awk '{print $1}' > dist/Suoying-UI.nshpkg.sha256
+
+      - name: Create UI release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          printf '只更新切换面板界面（nsh 签名包），已安装的梭影会在检查更新时静默换上，无需重新授权。\n\nSHA-256 (`Suoying-UI.nshpkg`): `%s`\n' \
+            "$(cat dist/Suoying-UI.nshpkg.sha256)" > dist/notes.md
+          gh release create "$TAG" dist/Suoying-UI.nshpkg \
+            --title "梭影界面 ${VERSION}（${TAG}）" --notes-file dist/notes.md --latest=false
+
+      - name: Point latest.json at the new UI package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD: ${{ steps.meta.outputs.build }}
+          PROTOCOL: ${{ steps.meta.outputs.protocol }}
+        run: |
+          set -euo pipefail
+          app_tag=$(gh release view --repo "$REPO" --json tagName -q .tagName)
+          case "$app_tag" in ui-*) echo "::error::最新 Release 是界面包（$app_tag），不应发生"; exit 1;; esac
+          gh release download "$app_tag" --repo "$REPO" -p latest.json -D dist/app
+          jq \
+            --arg version "$VERSION" \
+            --argjson build "$BUILD" \
+            --argjson minHostApi "$PROTOCOL" \
+            --arg downloadUrl "https://github.com/${REPO}/releases/download/${TAG}/Suoying-UI.nshpkg" \
+            --arg sha256 "$(cat dist/Suoying-UI.nshpkg.sha256)" \
+            '.ui = {version: $version, build: $build, minHostApi: $minHostApi, downloadUrl: $downloadUrl, sha256: $sha256}' \
+            dist/app/latest.json > dist/latest.json
+          jq -e '(.versionCode | type == "number") and (.ui.build | type == "number")' dist/latest.json >/dev/null
+          cat dist/latest.json
+          gh release upload "$app_tag" dist/latest.json --repo "$REPO" --clobber

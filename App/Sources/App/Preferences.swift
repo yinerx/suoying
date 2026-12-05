@@ -13,6 +13,7 @@ enum Preferences {
         static let lastUpdateCheck = "lastUpdateCheck"
         static let dismissedUpdateVersionCode = "dismissedUpdateVersionCode"
         static let uiEngine = "uiEngine"
+        static let rejectedUIBuild = "rejectedUIBuild"
     }
 
     private static var defaults: UserDefaults { .standard }
@@ -60,6 +61,18 @@ enum Preferences {
     static var uiEngine: UIEngine {
         get { UIEngine(storedValue: defaults.string(forKey: Key.uiEngine)) }
         set { defaults.set(newValue.rawValue, forKey: Key.uiEngine) }
+    }
+
+    /// 装上后没能正常画出来、被回滚的界面包 build：自动更新不再装它。
+    static var rejectedUIBuild: Int? {
+        get { defaults.object(forKey: Key.rejectedUIBuild) as? Int }
+        set {
+            if let newValue {
+                defaults.set(newValue, forKey: Key.rejectedUIBuild)
+            } else {
+                defaults.removeObject(forKey: Key.rejectedUIBuild)
+            }
+        }
     }
 
     /// 是否定期自动检查更新（默认开）。

@@ -1,5 +1,6 @@
 //! macOS 实现：`AppView` + `nsh/host` 通道，经 C ABI 交给 Swift。
 
+use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -7,7 +8,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, Once};
 
 use nsh_engine::{App, Bundle};
-use nsh_package::{PublicKey, TrustStore};
+use nsh_engine::LoadedPackage;
+use nsh_package::{PackageReceipt, PublicKey, TrustStore};
 use nsh_platform_macos::objc2::MainThreadMarker;
 use nsh_platform_macos::{AppOptions, AppView, AssetBase, set_ui_sets};
 
@@ -26,6 +28,14 @@ struct Callback {
 pub struct SyUi {
     view: Rc<AppView>,
     callback: Arc<Mutex<Option<Callback>>>,
+    /// 刚加载、还没确认健康的签名包：`sy_ui_accept_package` 时才记下它的 build（防回滚）。
+    pending: RefCell<Option<Pending>>,
+}
+
+struct Pending {
+    trust_dir: PathBuf,
+    root: PublicKey,
+    receipt: PackageReceipt,
 }
 
 static UI_SETS: Once = Once::new();
@@ -65,7 +75,7 @@ pub unsafe extern "C" fn sy_ui_create(width: f64, height: f64, data_dir: *const 
             ..AppOptions::default()
         };
         let view = AppView::new(mtm, options);
-        Box::into_raw(Box::new(SyUi { view, callback: Arc::new(Mutex::new(None)) }))
+        Box::into_raw(Box::new(SyUi { view, callback: Arc::new(Mutex::new(None)), pending: RefCell::new(None) }))
     })
 }
 
@@ -235,6 +245,9 @@ pub unsafe extern "C" fn sy_ui_load_bundled(
 /// `trust_dir` 记录已接受的 build（防回滚），`assets_root` 是包内资源解出来的位置。
 /// 成功时 `info` 得到 `{"id","version","build"}`（JSON），失败时 `error` 得到原因；两者都由调用者释放。
 ///
+/// 这里**不**记下 build：宿主确认新包能正常画出来后再调 `sy_ui_accept_package`。
+/// 在那之前出问题，宿主可以退回上一个包，它仍然能通过校验（nsh 推荐的嵌入方式）。
+///
 /// # Safety
 /// `ui` 有效，字符串参数有效；`info`、`error` 为空或可写。
 #[unsafe(no_mangle)]
@@ -292,27 +305,100 @@ impl<'a> PackageArgs<'a> {
     }
 }
 
-fn load_verified(ui: &SyUi, args: &PackageArgs) -> Result<String, String> {
+/// 校验签名（根公钥、证书、吊销、哈希、不早于已接受的 build），解出资源；不记下 build。
+fn verify(args: &PackageArgs) -> Result<(LoadedPackage, PublicKey), String> {
     let root = PublicKey::from_base64(args.root.trim()).map_err(|e| format!("root key: {e}"))?;
     let mut trust = TrustStore::open(args.trust_dir).map_err(|e| format!("trust store: {e}"))?;
-    trust.add_root(root);
+    trust.add_root(root.clone());
     let bytes = std::fs::read(args.package).map_err(|e| format!("{}: {e}", args.package))?;
-    let package = nsh_engine::load_package(&mut trust, &bytes, Path::new(args.assets_root))?;
+    let package = nsh_engine::verify_package(&trust, &bytes, Path::new(args.assets_root))?;
     if package.app.id != UI_APP_ID {
         return Err(format!("package is for app `{}`, not `{UI_APP_ID}`", package.app.id));
     }
-    let summary = serde_json::json!({
+    Ok((package, root))
+}
+
+fn summary(package: &LoadedPackage) -> String {
+    serde_json::json!({
         "id": package.app.id,
         "version": package.app.version,
         "build": package.app.build,
     })
-    .to_string();
+    .to_string()
+}
+
+fn load_verified(ui: &SyUi, args: &PackageArgs) -> Result<String, String> {
+    let (package, root) = verify(args)?;
+    let info = summary(&package);
+    *ui.pending.borrow_mut() = Some(Pending {
+        trust_dir: PathBuf::from(args.trust_dir),
+        root,
+        receipt: package.receipt.clone(),
+    });
     ui.view.set_asset_base(Some(AssetBase::Directory(package.assets.clone())));
     ui.view.load(App::Js(package.bundle));
-    Ok(summary)
+    Ok(info)
+}
+
+/// 只校验、不加载（下载新界面包后、换上之前用）：成功时 `info` 得到 `{"id","version","build"}`。
+/// 不需要界面实例，任何线程都可以调用。
+///
+/// # Safety
+/// 字符串参数有效；`info`、`error` 为空或可写。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sy_ui_verify_package(
+    package_path: *const c_char,
+    root_public_key: *const c_char,
+    trust_dir: *const c_char,
+    assets_root: *const c_char,
+    info: *mut *mut c_char,
+    error: *mut *mut c_char,
+) -> bool {
+    guarded(false, || {
+        // SAFETY: 由调用者保证。
+        let Some(args) = (unsafe { PackageArgs::borrow(package_path, root_public_key, trust_dir, assets_root) }) else {
+            return false;
+        };
+        match verify(&args) {
+            Ok((package, _)) => {
+                // SAFETY: 由调用者保证。
+                unsafe { write_string(info, &summary(&package)) };
+                true
+            }
+            // SAFETY: 由调用者保证。
+            Err(message) => unsafe { fail(error, &message) },
+        }
+    })
+}
+
+/// 确认最近一次 `sy_ui_load_package` 加载的包健康（首帧已画出）：记下它的 build，
+/// 从此更早的 build 不再通过校验。没有待确认的包时什么也不做，返回 true。
+///
+/// # Safety
+/// `ui` 有效；`error` 为空或可写。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sy_ui_accept_package(ui: *mut SyUi, error: *mut *mut c_char) -> bool {
+    guarded(false, || {
+        // SAFETY: 由调用者保证。
+        let Some(ui) = (unsafe { ui_ref(ui) }) else { return false };
+        let Some(pending) = ui.pending.borrow_mut().take() else { return true };
+        match accept(&pending) {
+            Ok(()) => true,
+            // SAFETY: 由调用者保证。
+            Err(message) => unsafe { fail(error, &message) },
+        }
+    })
+}
+
+fn accept(pending: &Pending) -> Result<(), String> {
+    let mut trust = TrustStore::open(&pending.trust_dir).map_err(|e| format!("trust store: {e}"))?;
+    trust.add_root(pending.root.clone());
+    trust.accept_receipt(&pending.receipt).map_err(|e| e.to_string())
 }
 
 fn run(ui: &SyUi, bundle: Bundle, assets_dir: &str) -> bool {
+    // 换成非签名包：之前待确认的签名包不再确认。
+    ui.pending.borrow_mut().take();
     ui.view.set_asset_base(Some(AssetBase::Directory(PathBuf::from(assets_dir))));
     ui.view.load(App::Js(bundle));
     true

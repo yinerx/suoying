@@ -45,6 +45,25 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      # nsh 界面：Rust 宿主桥需要两种 macOS 目标（Release 是 universal）；TSX 界面用固定版本的 nsh CLI 打包，
+      # 版本与 bridge/Cargo.toml 锁定的 nsh crate 一致。下载后核对 SHA-256。
+      - name: Install Rust targets and nsh CLI
+        env:
+          NSH_VERSION: v0.8.1
+        run: |
+          set -euo pipefail
+          command -v rustup >/dev/null || { echo "::error::runner 上没有 rustup"; exit 1; }
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cd "$RUNNER_TEMP"
+          base="https://github.com/longbridge/nsh/releases/download/$NSH_VERSION"
+          curl -fsSLO "$base/nsh-macos-arm64.tar.gz"
+          curl -fsSLO "$base/nsh-macos-arm64.tar.gz.sha256"
+          shasum -a 256 -c nsh-macos-arm64.tar.gz.sha256
+          mkdir -p "$HOME/.nsh"
+          tar xzf nsh-macos-arm64.tar.gz -C "$HOME/.nsh" --strip-components=1
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          "$HOME/.nsh/bin/nsh" --version
+
       - name: Generate project
         run: xcodegen generate
 

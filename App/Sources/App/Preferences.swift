@@ -12,6 +12,7 @@ enum Preferences {
         static let automaticallyCheckForUpdates = "automaticallyCheckForUpdates"
         static let lastUpdateCheck = "lastUpdateCheck"
         static let dismissedUpdateVersionCode = "dismissedUpdateVersionCode"
+        static let uiEngine = "uiEngine"
     }
 
     private static var defaults: UserDefaults { .standard }
@@ -23,6 +24,7 @@ enum Preferences {
             Key.sameAppHotkey: true,
             Key.onboardingShown: false,
             Key.panelStyle: PanelStyle.defaultStyle.rawValue,
+            Key.uiEngine: UIEngine.defaultEngine.rawValue,
             Key.automaticallyCheckForUpdates: true
         ])
     }
@@ -52,6 +54,12 @@ enum Preferences {
     static var panelStyle: PanelStyle {
         get { PanelStyle(storedValue: defaults.string(forKey: Key.panelStyle)) }
         set { defaults.set(newValue.rawValue, forKey: Key.panelStyle) }
+    }
+
+    /// 切换面板的界面实现：SwiftUI / nsh（实验）。面板在第一次呼出时创建，改动重启后生效。
+    static var uiEngine: UIEngine {
+        get { UIEngine(storedValue: defaults.string(forKey: Key.uiEngine)) }
+        set { defaults.set(newValue.rawValue, forKey: Key.uiEngine) }
     }
 
     /// 是否定期自动检查更新（默认开）。

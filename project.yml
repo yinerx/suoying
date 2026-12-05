@@ -56,6 +56,23 @@ targets:
         embed: true
       - sdk: ScreenCaptureKit.framework
       - sdk: Security.framework
+    # nsh 界面（实验，见 docs/nsh-spike.md）：
+    # 1. Rust 宿主桥 bridge/ → 静态库 + 链接参数（必需，需要 rustup 与 aarch64/x86_64-apple-darwin 目标）；
+    # 2. TSX 界面 ui/ → Contents/Resources/ui/（可选：没装 nsh CLI 时跳过，nsh 引擎退回 SwiftUI）。
+    preBuildScripts:
+      - name: Build nsh UI bridge (Rust)
+        script: |
+          "${PROJECT_DIR}/bridge/build-for-xcode.sh"
+        basedOnDependencyAnalysis: false
+      - name: Bundle nsh UI (TSX)
+        script: |
+          OUT="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ui"
+          if "${PROJECT_DIR}/tools/build-ui.sh" "$OUT"; then
+            exit 0
+          fi
+          echo "warning: 没有打包 nsh 界面（见上方输出）；「nsh 界面」开关打开时会退回 SwiftUI。"
+          rm -rf "$OUT"
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_NAME: Suoying
@@ -70,6 +87,15 @@ targets:
         # 会在 dyld 阶段拒绝内嵌的 SwitcherCore.framework，App 启动即退。所以 Debug / Release 都关闭。
         # 以后换成 Developer ID 证书 + 公证时再打开（公证要求 Hardened Runtime），见 BUILD.md 第 5 节。
         ENABLE_HARDENED_RUNTIME: NO
+        # nsh 宿主桥：C 头文件与 module map（import SuoyingUIBridge）、静态库、rustc 报告的系统库。
+        SWIFT_INCLUDE_PATHS: $(PROJECT_DIR)/bridge/include
+        LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/bridge/target/xcode
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -lsuoying_ui_bridge
+          - "@$(PROJECT_DIR)/bridge/target/xcode/link-args.txt"
+        # 构建脚本要读写仓库里的 bridge/target 与 ~/.cargo。
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
 
 schemes:
   Suoying:

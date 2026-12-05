@@ -18,17 +18,19 @@ final class SwitcherPanel: NSPanel {
     static let dismissDelay: TimeInterval = 0.18
 
     private let model: SwitcherViewModel
-    private let hosting: NSHostingView<SwitcherView>
+    /// 界面引擎为 nsh 且加载成功时的宿主；为 nil 时用 SwiftUI 视图。
+    private let nshHost: NshSwitcherHost?
     private var pendingOrderOut: DispatchWorkItem?
+
+    /// 实际使用的界面实现（nsh 加载失败时退回 SwiftUI）。
+    var engine: UIEngine { nshHost == nil ? .swiftUI : .nsh }
 
     init(model: SwitcherViewModel) {
         self.model = model
-        let host = NSHostingView(rootView: SwitcherView(model: model))
-        // 面板尺寸由 frame(itemCount:on:) 决定，不让 SwiftUI 反过来改窗口大小。
-        host.sizingOptions = []
-        hosting = host
+        let initialSize = CGSize(width: 400, height: 240)
+        nshHost = Preferences.uiEngine == .nsh ? NshSwitcherHost.make(model: model, size: initialSize) : nil
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 240),
+            contentRect: NSRect(origin: .zero, size: initialSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: true
@@ -43,7 +45,14 @@ final class SwitcherPanel: NSPanel {
         animationBehavior = .none
         // 卡片支持鼠标悬停选中与点击切换（悬停防误触见 SwitcherController.pointerHovered）。
         acceptsMouseMovedEvents = true
-        contentView = hosting
+        contentView = nshHost?.view ?? Self.swiftUIContent(model: model)
+    }
+
+    private static func swiftUIContent(model: SwitcherViewModel) -> NSView {
+        let host = NSHostingView(rootView: SwitcherView(model: model))
+        // 面板尺寸由 frame(itemCount:on:) 决定，不让 SwiftUI 反过来改窗口大小。
+        host.sizingOptions = []
+        return host
     }
 
     override var canBecomeKey: Bool { Self.becomesKeyWindow }

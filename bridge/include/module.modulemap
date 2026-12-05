@@ -1,0 +1,4 @@
+module SuoyingUIBridge {
+    header "suoying_ui.h"
+    export *
+}

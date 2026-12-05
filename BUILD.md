@@ -12,11 +12,15 @@
 | Xcode | Xcode 26 或更新（需要 macOS 26 SDK；Swift 6.x 编译器，工程以 Swift 5 语言模式编译） |
 | XcodeGen | `brew install xcodegen` |
 | 签名 | 自签名证书「Suoying Signing」（`tools/make-signing-cert.sh` 生成，见第 2 节）；以后要公证再换 Developer ID Application 证书 |
+| Rust | rustup 的 stable 工具链 + 两个目标：`rustup target add aarch64-apple-darwin x86_64-apple-darwin`（构建 `bridge/`，nsh 界面的桥接静态库） |
+| nsh CLI | **v0.8.1**，与 `bridge/Cargo.toml` 锁定的版本一致：从 [longbridge/nsh Releases](https://github.com/longbridge/nsh/releases/tag/v0.8.1) 下载 `nsh-macos-arm64.tar.gz` 与 `.sha256`，`shasum -a 256 -c` 核对后解到 `~/.nsh`，把 `~/.nsh/bin` 加进 PATH |
 
 ```bash
 xcode-select -p                 # 确认指向 Xcode 26+
 xcodebuild -version
 xcodegen --version
+cargo --version && rustup target list --installed   # 含 aarch64-apple-darwin / x86_64-apple-darwin
+nsh --version                                        # nsh 0.8.1
 ```
 
 ## 2. 生成工程并构建
@@ -67,6 +71,35 @@ ad-hoc 签名每次编译后身份都会变，每次都要在系统设置里删�
 
 App 是菜单栏 App（`LSUIElement`），启动后没有 Dock 图标，只在菜单栏出现一个叠放窗口的图标。
 
+### nsh 界面（实验，默认关闭）
+
+切换面板正在改成 nsh（TSX）渲染：原生内核（AX、⌘Tab、截图、更新、NSPanel）不变，只把面板里的 SwiftUI 视图换成 `ui/` 工程。
+两条预构建脚本会自动跑（`project.yml` 的 preBuildScripts）：
+
+- **Build nsh UI bridge (Rust)**：`bridge/build-for-xcode.sh` 按 `$ARCHS` 编出 `bridge/target/xcode/libsuoying_ui_bridge.a` 和链接参数 `link-args.txt`，静态链进主程序（不新增 framework）。首次编译 nsh 依赖要几分钟，日志在 `bridge/target/xcode/cargo-<arch>.log`。
+- **Bundle nsh UI (TSX)**：`tools/build-ui.sh` 把 `ui/` 打成 `Suoying.app/Contents/Resources/ui/`。缺 nsh CLI 时只告警、不打包，App 照常用 SwiftUI 界面。
+
+打开方式：菜单栏「nsh 界面（实验，重启后生效）」勾上 → 退出重开。取消勾选即回到 SwiftUI 版。
+
+界面来源的优先级（`UISourcePolicy`）：Debug 构建下的开发目录 → Application Support 里校验通过的签名包 → `.app` 内置。
+
+**只改界面时的开发循环（不重新构建 App、不动授权）**：
+
+```bash
+git pull
+tools/install-ui-dev.sh     # 打包到 ~/Library/Application Support/io.github.yinerx.suoying/ui-dev/
+```
+
+正在运行的 **Debug** 版梭影监视这个目录，0.3 秒内自动重新加载界面。Release 版不读开发目录。删掉 `ui-dev/` 即回到内置界面。
+
+**延迟与错误日志**（每次推送到画出的耗时，`present` 是面板出现的首帧，`update` 是之后的刷新）：
+
+```bash
+log stream --level debug --predicate 'subsystem == "io.github.yinerx.suoying" && category == "nsh"'
+```
+
+**Linux 上看界面截图**（不需要 Mac）：`tools/ui-snapshots.sh` 用 SwitcherCore 现算 12 个场景（深 / 浅 × 玻璃 / 宣纸、1 / 8 / 30 扇窗、空、同应用、增强对比度、减少透明度、无缩略图）的状态，在 Xvfb 下渲染到 `ui/.snapshots/*.png`。GTK 后端画不出 Liquid Glass，玻璃用半透明底近似，玻璃质感以 Mac 实机为准。
+
 ## 3. 单元测试
 
 纯逻辑在 `SwitcherCore`（只依赖 Foundation 与 Swift 标准库），两种跑法：
@@ -95,9 +128,10 @@ xcodebuild test -project Suoying.xcodeproj -scheme Suoying -destination 'platfor
 - `UpdateCheckerTests`：主源成功不触发备用、所有请求携带 `User-Agent` / `Accept`、网络错误 / 403 / 429 / 5xx 触发备用读取 `latest.json` 附件、404 / 非法 JSON 不触发备用、双源限流、无清单附件报无法判断、全离线（全部使用 `FakeFetcher`，不发真实网络请求）。
 - `GitHubReleaseTests`：从备用 API 的 `assets` 精确匹配 `latest.json`、缺附件不按 `tag_name` 猜版本、非 https / 空地址报错、畸形 JSON。
 - `CodeSignatureVerdictTests`：同身份通过、自签名证书（无 Team ID）同证书通过；当前为 ad-hoc / 未签名判为「无法校验」；候选未签名 / ad-hoc / Bundle ID 不同 / Team ID 不同（当前有 Team 而候选没有也算）/ 未满足 designated requirement（含自签名换证书）均拒绝；无法校验时不触发 requirement 求值。
+- `SwitcherUIStateTests` / `SwitcherUIMessageTests` / `UISourcePolicyTests`：nsh 界面协议（状态 JSON 字段、选中夹紧、外观与尺寸映射、文案）、界面回传消息解析（只收非负整数）、界面来源优先级（开发目录只在 Debug 生效）。
 - `UpdateInstallerTests`：自动替换决策（签名一致或 ad-hoc 无法校验均允许、签名不一致拒绝、Bundle ID 不一致或缺失拒绝、目录不可写退回访达手动安装）与替换脚本生成（含单引号及特殊字符路径的 shell 转义、等待 PID、备份与失败回滚、清除 quarantine 与重新打开）。
 
-> `SwitcherCore` 只依赖标准库，`swift test` 也能在 Linux 的 Swift 工具链上跑（方案 C 改版时用 Swift 6.4.3 / Debian aarch64 跑过全部 176 项）。App 本体（AppKit / SwiftUI）只能在 Mac 上用 Xcode 编译。
+> `SwitcherCore` 只依赖标准库，`swift test` 也能在 Linux 的 Swift 工具链上跑（nsh 重构分支用 Swift 6.4.3 / Debian aarch64 跑过全部 226 项）。App 本体（AppKit / SwiftUI）只能在 Mac 上用 Xcode 编译。
 
 ## 4. 权限（首次运行必做）
 

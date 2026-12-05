@@ -22,6 +22,7 @@ enum L10n {
     static var menuPanelStyle: String { tr("menu.panelStyle", "面板风格") }
     static var menuPanelStyleGlass: String { tr("menu.panelStyle.glass", "液态玻璃") }
     static var menuPanelStylePaper: String { tr("menu.panelStyle.paper", "宣纸") }
+    static var menuNshEngine: String { tr("menu.nshEngine", "nsh 界面（实验，重启后生效）") }
     static var menuCheckForUpdates: String { tr("menu.checkForUpdates", "检查更新…") }
     static var menuAutoCheckUpdates: String { tr("menu.autoCheckUpdates", "自动检查更新") }
     static var menuQuit: String { tr("menu.quit", "退出梭影") }

@@ -1,0 +1,25 @@
+{
+  "name": "Suoying UI",
+  "id": "io.github.yinerx.suoying.ui",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": {
+    "host": [
+      "ready",
+      "hover",
+      "click",
+      "frame",
+      "request",
+      "openSettings",
+      "relaunch",
+      "done",
+      "layout"
+    ],
+    "fs": {
+      "read": [
+        "${dataDir}"
+      ]
+    }
+  }
+}

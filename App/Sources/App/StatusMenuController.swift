@@ -110,6 +110,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(toggle(L10n.menuIncludeHidden, #selector(toggleHidden(_:)), Preferences.includeHiddenApps))
         menu.addItem(toggle(L10n.menuSameAppHotkey, #selector(toggleSameApp(_:)), Preferences.sameAppHotkeyEnabled))
         menu.addItem(panelStyleItem())
+        menu.addItem(toggle(L10n.menuNshEngine, #selector(toggleNshEngine(_:)), Preferences.uiEngine == .nsh))
     }
 
     /// 权限与更新。
@@ -183,6 +184,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         for sibling in sender.menu?.items ?? [] {
             sibling.state = (sibling.representedObject as? String) == Preferences.panelStyle.rawValue ? .on : .off
         }
+    }
+
+    /// nsh 界面（实验）：面板创建后不再更换界面实现，所以重启后生效。
+    @objc private func toggleNshEngine(_ sender: NSMenuItem) {
+        Preferences.uiEngine = Preferences.uiEngine == .nsh ? .swiftUI : .nsh
+        sender.state = Preferences.uiEngine == .nsh ? .on : .off
     }
 
     @objc private func showPermissions() {

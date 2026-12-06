@@ -12,6 +12,8 @@ final class UpdateController {
 
     private let checker: UpdateChecker
     private let preparer: UpdatePackagePreparer
+    /// 只换界面的签名包（nsh 界面）：App 已是最新时静默更新。
+    private let uiUpdater: UIPackageUpdater
     private let bundleURL: URL
     private let bundleIdentifier: String?
     private let installedVersionCode: Int?
@@ -28,6 +30,7 @@ final class UpdateController {
         let fetcher = URLSessionUpdateFetcher()
         checker = UpdateChecker(fetcher: fetcher, userAgent: userAgent)
         preparer = UpdatePackagePreparer(downloader: fetcher, userAgent: userAgent)
+        uiUpdater = UIPackageUpdater(downloader: fetcher, userAgent: userAgent)
         bundleURL = bundle.bundleURL
         bundleIdentifier = bundle.bundleIdentifier
         installedVersionCode = UpdateVersion.code(fromBundleVersion: info?["CFBundleVersion"] as? String)
@@ -72,6 +75,7 @@ final class UpdateController {
     private func automaticCheck(installed: Int) async -> UpdateManifest? {
         guard case .success(let outcome) = await checker.check(installedVersionCode: installed) else { return nil }
         Preferences.lastUpdateCheck = Date()
+        considerUIPackage(outcome)
         guard case .updateAvailable(let manifest) = outcome else { return nil }
         return manifest
     }
@@ -99,6 +103,7 @@ final class UpdateController {
     }
 
     private func handleManualResult(_ result: Result<UpdateCheckOutcome, UpdateCheckError>) {
+        if case .success(let outcome) = result { considerUIPackage(outcome) }
         switch result {
         case .success(.upToDate):
             Preferences.lastUpdateCheck = Date()
@@ -108,6 +113,14 @@ final class UpdateController {
             presentOffer(manifest)
         case .failure(let error):
             showAlert(L10n.updateFailedTitle, UpdateMessages.text(for: error), style: .warning)
+        }
+    }
+
+    /// App 已是最新时，看看 `latest.json` 里有没有更新的界面包（静默，不弹窗）。
+    private func considerUIPackage(_ outcome: UpdateCheckOutcome) {
+        switch outcome {
+        case .upToDate(let manifest): uiUpdater.consider(manifest, appUpdateAvailable: false)
+        case .updateAvailable(let manifest): uiUpdater.consider(manifest, appUpdateAvailable: true)
         }
     }
 

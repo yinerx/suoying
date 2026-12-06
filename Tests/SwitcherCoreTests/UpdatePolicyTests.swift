@@ -74,9 +74,18 @@ final class UpdatePolicyTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_000_000)
         XCTAssertTrue(UpdateSchedule.isDue(lastCheck: nil, now: now))
         XCTAssertFalse(UpdateSchedule.isDue(lastCheck: now, now: now))
-        XCTAssertFalse(UpdateSchedule.isDue(lastCheck: now.addingTimeInterval(-23 * 3600), now: now))
-        XCTAssertTrue(UpdateSchedule.isDue(lastCheck: now.addingTimeInterval(-24 * 3600), now: now))
+        XCTAssertFalse(UpdateSchedule.isDue(lastCheck: now.addingTimeInterval(-5 * 3600), now: now))
+        XCTAssertTrue(UpdateSchedule.isDue(lastCheck: now.addingTimeInterval(-6 * 3600), now: now))
         XCTAssertTrue(UpdateSchedule.isDue(lastCheck: now.addingTimeInterval(-30 * 24 * 3600), now: now))
+    }
+
+    /// 启动时不看上次检查的时间：重启就会查（刚查过也查）。
+    func testScheduleLaunchIsAlwaysDue() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertTrue(UpdateSchedule.isDue(.launch, lastCheck: now, now: now))
+        XCTAssertTrue(UpdateSchedule.isDue(.launch, lastCheck: now.addingTimeInterval(-60), now: now))
+        XCTAssertTrue(UpdateSchedule.isDue(.launch, lastCheck: nil, now: now))
+        XCTAssertFalse(UpdateSchedule.isDue(.periodic, lastCheck: now.addingTimeInterval(-60), now: now))
     }
 
     func testScheduleClockMovedBackwardsIsDue() {

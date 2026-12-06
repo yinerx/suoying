@@ -18,6 +18,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private var hotkeysFailed: Bool
     private var hotkeyFailedItem: NSMenuItem?
     private var permissionsItem: NSMenuItem?
+    private var uiVersionItem: NSMenuItem?
     #if DEBUG
     private var uiDevStatusItem: NSMenuItem?
     #endif
@@ -51,6 +52,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         onMenuWillOpen()
         permissionsItem?.title = PermissionCenter.allGranted ? L10n.menuPermissions : L10n.menuPermissionsNeeded
         hotkeyFailedItem?.isHidden = !hotkeysFailed
+        refreshUIVersion()
         #if DEBUG
         refreshUIDevStatus()
         #endif
@@ -108,6 +110,32 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         failedItem.isHidden = !hotkeysFailed
         hotkeyFailedItem = failedItem
         menu.addItem(failedItem)
+        let uiVersion = info("")
+        uiVersionItem = uiVersion
+        menu.addItem(uiVersion)
+        refreshUIVersion()
+    }
+
+    /// 「界面 0.2.0（build 3）· 已单独更新」：只在这次启动用了 nsh 界面时显示。
+    private func refreshUIVersion() {
+        let text = Self.uiVersionText()
+        uiVersionItem?.title = text ?? ""
+        uiVersionItem?.isHidden = text == nil
+    }
+
+    private static func uiVersionText() -> String? {
+        guard UIRuntimeStatus.nshRequested else { return nil }
+        guard let source = UIRuntimeStatus.loadedSource else { return L10n.menuUIFallback }
+        guard let version = UIRuntimeStatus.loadedVersion else { return L10n.menuUIUnknownVersion }
+        return L10n.menuUIVersion(version.version, version.build, sourceLabel(source))
+    }
+
+    private static func sourceLabel(_ source: UISource) -> String {
+        switch source {
+        case .bundled: return L10n.menuUISourceBundled
+        case .package: return L10n.menuUISourcePackage
+        case .development: return L10n.menuUISourceDevelopment
+        }
     }
 
     /// 行为与风格：列哪些窗口、同应用热键、面板风格。

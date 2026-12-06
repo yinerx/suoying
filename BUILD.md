@@ -130,7 +130,7 @@ xcodebuild test -project Suoying.xcodeproj -scheme Suoying -destination 'platfor
 - `SwitcherChromeTests`：只有 `⌘Tab` 在聚焦栏附带模式说明，同应用模式只显示应用名。
 - `PointerInteractionTests`：悬停防误触（面板出现前不采纳、静止指针不抢初始选中、细微抖动不解锁、真实移动解锁、解锁后指针不动时卡片从下面滑过也不采纳、重新上锁与会话结束关闭）；滚动边缘渐隐（内容放得下不渐隐、顶 / 中 / 底三种位置、回弹按到边处理）。
 - `UpdateManifestTests`：`latest.json` 完整解析、忽略多余字段、容忍数字字符串 `versionCode`、缺字段 / null / 类型错 / 负数、空 `downloadUrl` / 非 https / 缺少主机名、非法 JSON、可选字段容错。
-- `UpdatePolicyTests`：`versionCode` 整数比较（`versionName` 不参与）、`CFBundleVersion` 解析、HTTP 状态码分类、可重试回退判定、双源均失败时的错误择优、24 小时频率与时钟回拨、自动提示去重、SHA-256 校验、User-Agent 非空与默认端点。
+- `UpdatePolicyTests`：`versionCode` 整数比较（`versionName` 不参与）、`CFBundleVersion` 解析、HTTP 状态码分类、可重试回退判定、双源均失败时的错误择优、启动必查与 6 小时频率、时钟回拨、自动提示去重、SHA-256 校验、User-Agent 非空与默认端点。
 - `UpdateCheckerTests`：主源成功不触发备用、所有请求携带 `User-Agent` / `Accept`、网络错误 / 403 / 429 / 5xx 触发备用读取 `latest.json` 附件、404 / 非法 JSON 不触发备用、双源限流、无清单附件报无法判断、全离线（全部使用 `FakeFetcher`，不发真实网络请求）。
 - `GitHubReleaseTests`：从备用 API 的 `assets` 精确匹配 `latest.json`、缺附件不按 `tag_name` 猜版本、非 https / 空地址报错、畸形 JSON。
 - `CodeSignatureVerdictTests`：同身份通过、自签名证书（无 Team ID）同证书通过；当前为 ad-hoc / 未签名判为「无法校验」；候选未签名 / ad-hoc / Bundle ID 不同 / Team ID 不同（当前有 Team 而候选没有也算）/ 未满足 designated requirement（含自签名换证书）均拒绝；无法校验时不触发 requirement 求值。
@@ -259,7 +259,7 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
 ### 6.3 App 内检查更新的行为
 
 - **菜单入口**：菜单栏 → 「检查更新…」（手动检查）与「自动检查更新」开关（默认开启，存在 UserDefaults 的 `automaticallyCheckForUpdates`）。
-- **自动检查**：启动后延迟约 30 秒检查一次（之后每 6 小时判断是否到达周期），仅在开关开启且距上次成功检查 ≥ 24 小时（或从未检查过）时发起请求；失败静默不弹窗；同一 `versionCode` 提示过一次后记录到 `dismissedUpdateVersionCode`，自动检查不再重复弹窗，手动「检查更新…」仍会正常提示。
+- **自动检查**：开关开启时，每次启动后延迟约 30 秒检查一次，不看上次检查的时间，所以重启就会查。之后每小时判断一次，距上次成功检查满 6 小时（或从未成功过）再发起请求。失败不记检查时间，约一小时后重试；失败静默不弹窗；同一 `versionCode` 提示过一次后记录到 `dismissedUpdateVersionCode`，自动检查不再重复弹窗，手动「检查更新…」仍会正常提示。
 - **网络来源与回退**：
   1. 主源：`https://github.com/yinerx/suoying/releases/latest/download/latest.json`（普通文件下载，`URLSession` 自动跟随 302 跳转）。
   2. 仅当主源遇到可重试错误（网络不通 / 超时、HTTP 403 / 429、5xx）时，回退请求 `https://api.github.com/repos/yinerx/suoying/releases/latest`，从 `assets` 中精确查找名为 `latest.json` 的附件并下载其 `browser_download_url`（绝不拿 `tag_name` / `name` 比版本；若无该附件则提示无法判断）。404 与 JSON 格式错误不回退。
@@ -303,6 +303,8 @@ tools/make-ui-keys.sh
 
 - 只在菜单里开着 nsh 界面时才更新；有 App 新版时让位给 App 更新。
 - 界面包的 `build` 要比已安装的、也比 App 自带的（`Resources/ui/build.json`）新；`minHostApi` 不超过宿主协议版本；装坏回滚过的 build 不再自动装。
+- 每次启动都会检查（见 6.3「自动检查」），所以重启就能拿到新界面。手动「检查更新…」时，如果 App 已是最新，会等界面包下载换上后再弹提示。提示里会写「界面已更新到 …」、「界面 … 也是最新的」或失败原因。
+- 菜单顶部第二行显示面板正在用的界面版本和来源，例如「界面 0.2.0（build 3）· 已单独更新」。
 - 下载 → 核对 sha256 → nsh 签名校验（内置根公钥、证书、吊销、防回滚）→ 原子换上，旧版留作 `previous.nshpkg` → 面板收起时热重载。
 - 新包要在 10 秒内画出首帧才记下它的 build；加载失败或超时就换回上一版（没有上一版就退回自带界面），这个 build 记为已拒绝。
 - App 更新后，自带界面不比已安装的界面包旧时，以自带界面为准。
@@ -393,7 +395,7 @@ tools/make-ui-keys.sh
 - [ ] 在可写目录运行（不限于 `/Applications`）且签名校验通过，或仅因 ad-hoc 构建无法比对签名身份时：完成下载与校验后自动替换当前运行的 App 并重新打开，且清理临时工作目录。
 - [ ] 在「Suoying Signing」签名的构建上：同一证书签名的新版自动替换并重启，**重启后辅助功能与屏幕录制仍是已授权**；换了证书、ad-hoc 签名、篡改包或 `CFBundleIdentifier` 不一致的新包被拒绝并自动删除临时目录。
 - [ ] 将 App 放到只读或无写入权限的目录运行并触发更新时：不崩溃，退回访达手动安装弹窗，点击「在访达中显示并退出」可在访达中定位到解压出的 `Suoying.app` 并退出当前实例。
-- [ ] 启动自动检查：开启开关且超过 24 小时（或把 `lastUpdateCheck` 调到 25 小时前）重启 App，约 30 秒后自动检查；断网时静默不弹窗；发现新版弹出一次并点「以后再说」后，再次重启不会对同一 `versionCode` 重复弹窗，但手动点「检查更新…」仍能看到新版。
+- [ ] 启动自动检查：开启开关后重启 App，即使刚检查过，约 30 秒后也会自动检查；断网时静默不弹窗；发现新版弹出一次并点「以后再说」后，再次重启不会对同一 `versionCode` 重复弹窗，但手动点「检查更新…」仍能看到新版。
 - [ ] 关闭「自动检查更新」后重启，等待 30 秒以上不会发起自动检查请求。
 
 ## 8. 已知局限（MVP 刻意不做，或公开 API 做不到）

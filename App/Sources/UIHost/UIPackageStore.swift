@@ -35,6 +35,15 @@ enum UIPackageStore {
         UIPaths.bundledInfo.flatMap(read)
     }
 
+    /// 某个来源的界面是哪一版（开发目录读 `tools/build-ui.sh` 写的 `build.json`）。
+    static func version(of source: UISource) -> UIPackageVersion? {
+        switch source {
+        case .development: return read(UIPaths.developmentInfo)
+        case .package: return installed
+        case .bundled: return bundled
+        }
+    }
+
     /// 校验下载好的包并换上；成功返回它的版本。`expectedBuild` 是 latest.json 说的 build，两者要一致。
     /// 签名校验在调用线程上做（读文件 + 解资源），调用方放到后台。
     static func install(downloaded: URL, expectedBuild: Int) throws -> UIPackageVersion {

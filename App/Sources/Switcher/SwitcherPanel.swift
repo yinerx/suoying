@@ -28,6 +28,7 @@ final class SwitcherPanel: NSPanel {
     init(model: SwitcherViewModel) {
         self.model = model
         let initialSize = CGSize(width: 400, height: 240)
+        UIRuntimeStatus.nshRequested = Preferences.uiEngine == .nsh
         nshHost = Preferences.uiEngine == .nsh ? NshSwitcherHost.make(model: model, size: initialSize) : nil
         super.init(
             contentRect: NSRect(origin: .zero, size: initialSize),

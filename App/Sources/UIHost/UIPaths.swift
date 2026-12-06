@@ -18,6 +18,7 @@ enum UIPaths {
 
     static var developmentDirectory: URL { applicationSupport.appendingPathComponent("ui-dev", isDirectory: true) }
     static var developmentBundle: URL { developmentDirectory.appendingPathComponent("bundle.js") }
+    static var developmentInfo: URL { developmentDirectory.appendingPathComponent("build.json") }
 
     static var installedDirectory: URL { applicationSupport.appendingPathComponent("ui", isDirectory: true) }
     static var installedPackage: URL { installedDirectory.appendingPathComponent("current.nshpkg") }

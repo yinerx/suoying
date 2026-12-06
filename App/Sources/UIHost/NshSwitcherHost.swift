@@ -30,7 +30,9 @@ final class NshSwitcherHost {
     private var reloadPending = false
     /// 刚加载、还没确认健康的签名包：加载时的 seq，以及超时检查。
     private var packageProbe: (afterSeq: Int, timeout: DispatchWorkItem)?
-    private(set) var source: UISource?
+    private(set) var source: UISource? {
+        didSet { UIRuntimeStatus.loadedSource = source }
+    }
 
     /// 新加载的签名包要在这段时间内画出首帧，否则换回上一版。
     private static let packageHealthTimeout: TimeInterval = 10
@@ -101,6 +103,7 @@ final class NshSwitcherHost {
             source = candidate
             return true
         }
+        source = nil
         let tried = candidates.map(\.rawValue).joined(separator: ", ")
         log.error("no nsh UI source could be loaded (tried: \(tried, privacy: .public))")
         return false

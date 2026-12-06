@@ -23,6 +23,22 @@ enum L10n {
     static var menuPanelStyleGlass: String { tr("menu.panelStyle.glass", "液态玻璃") }
     static var menuPanelStylePaper: String { tr("menu.panelStyle.paper", "宣纸") }
     static var menuNshEngine: String { tr("menu.nshEngine", "nsh 界面（实验，重启后生效）") }
+    // 界面开发（只有 Debug 构建显示）
+    static var menuUIDev: String { tr("menu.uiDev", "界面开发") }
+    static var menuUIDevAutoBuild: String { tr("menu.uiDev.autoBuild", "源码改动后自动重建") }
+    static var menuUIDevBuildNow: String { tr("menu.uiDev.buildNow", "立即重建界面") }
+    static var menuUIDevShowLog: String { tr("menu.uiDev.showLog", "查看构建日志") }
+    static var menuUIDevRelaunch: String { tr("menu.uiDev.relaunch", "重启梭影") }
+    static var menuUIDevNoSource: String { tr("menu.uiDev.noSource", "找不到 ui/ 源码（Debug 版要在构建它的 Mac 上运行）") }
+    static var menuUIDevEngineOff: String { tr("menu.uiDev.engineOff", "nsh 界面没开：勾上上面的开关并重启后才看得到") }
+    static var menuUIDevIdle: String { tr("menu.uiDev.idle", "等待源码改动") }
+    static var menuUIDevBuilding: String { tr("menu.uiDev.building", "正在重建…") }
+    static func menuUIDevSucceeded(_ time: String, _ seconds: Double) -> String {
+        String(format: tr("menu.uiDev.succeeded", "%@ 重建完成（%.1f 秒），已换上"), time, seconds)
+    }
+    static func menuUIDevFailed(_ time: String, _ message: String) -> String {
+        String(format: tr("menu.uiDev.failed", "%@ 重建失败：%@"), time, message)
+    }
     static var menuCheckForUpdates: String { tr("menu.checkForUpdates", "检查更新…") }
     static var menuAutoCheckUpdates: String { tr("menu.autoCheckUpdates", "自动检查更新") }
     static var menuQuit: String { tr("menu.quit", "退出梭影") }

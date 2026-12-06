@@ -1,6 +1,12 @@
 name: UI Release
 
-# 只发界面、不发 App：推 tag `ui-<build>`（<build> 等于 ui/nsh.json 的 "build"）。
+# 只发界面、不发 App。两种触发方式：
+#
+# - 推荐：GitHub 网页 → Actions → UI Release → Run workflow（分支选 main，版本号可留空）。
+#   自动把 ui/nsh.json 的 build 加一、提交到 main、打 tag `ui-<build>`，然后接着发布，不用敲命令。
+# - 手动：自己改好 build 并提交，再推 tag `ui-<build>`（<build> 等于 ui/nsh.json 的 "build"）。
+#
+# 发布过程：
 #
 # 1. 用 nsh CLI（与 bridge/Cargo.toml 同版本）把 ui/ 打成签名包 Suoying-UI.nshpkg，发布密钥来自 secrets；
 #    用根公钥（App/Resources/ui-root.pub 或仓库变量 SUOYING_UI_ROOT_PUB）验一遍。
@@ -8,11 +14,16 @@ name: UI Release
 # 3. 改写当前最新 App Release 的 latest.json，写入 `ui` 段。已装的 App 下次检查更新时静默下载、
 #    校验 sha256 与签名后热重载界面；不重启、不换 App、不重新授权。
 #
-# 发布前先把 ui/nsh.json 的 build 加一（version 按需改）并提交，再打 tag。
 # 界面改了宿主协议（ui/src/protocol.ts 的 PROTOCOL_VERSION）时不要走这里：那需要新 App，正常发 App 版本。
 on:
   push:
     tags: ["ui-*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "界面版本号（如 0.2.0）；留空沿用 ui/nsh.json 里的"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -27,6 +38,39 @@ jobs:
       NSH_VERSION: v0.8.1
     steps:
       - uses: actions/checkout@v4
+
+      # 网页上点 Run workflow：build 取「nsh.json 的 build」与「已有 ui-* tag」中较大的加一，提交、打 tag。
+      # 用 GITHUB_TOKEN 推的 tag 不会再触发本 workflow，所以不会发两次。
+      - name: Bump build, commit and tag (manual run)
+        id: bump
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::只能从 main 发布界面（Run workflow 时分支选 main）。"
+            exit 1
+          fi
+          git fetch --quiet --tags origin
+          current=$(jq -r '.build' ui/nsh.json)
+          last=$(git tag -l 'ui-*' | sed 's/^ui-//' | grep -E '^[0-9]+$' | sort -n | tail -1 || true)
+          last=${last:-0}
+          next=$(( (last > current ? last : current) + 1 ))
+          # 用 sed 只改数字，保留 nsh.json 原来的排版。
+          sed -i -E "0,/(\"build\" *: *)[0-9]+/s//\1${next}/" ui/nsh.json
+          if [ -n "$VERSION_INPUT" ]; then
+            [[ "$VERSION_INPUT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::版本号要像 0.2.0：$VERSION_INPUT"; exit 1; }
+            sed -i -E "0,/(\"version\" *: *\")[^\"]*\"/s//\1${VERSION_INPUT}\"/" ui/nsh.json
+          fi
+          [ "$(jq -r '.build' ui/nsh.json)" = "$next" ] || { echo "::error::没能改写 ui/nsh.json 的 build"; exit 1; }
+          version=$(jq -r '.version' ui/nsh.json)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "界面 ${version}（build ${next}）" -- ui/nsh.json
+          git tag "ui-${next}"
+          git push origin HEAD:main "ui-${next}"
+          echo "tag=ui-${next}" >> "$GITHUB_OUTPUT"
 
       - name: Install nsh CLI
         run: |
@@ -44,7 +88,7 @@ jobs:
       - name: Read version metadata
         id: meta
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.bump.outputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
           version=$(jq -r '.version' ui/nsh.json)
@@ -98,7 +142,7 @@ jobs:
       - name: Create UI release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.bump.outputs.tag || github.ref_name }}
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
@@ -110,7 +154,7 @@ jobs:
       - name: Point latest.json at the new UI package
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.bump.outputs.tag || github.ref_name }}
           REPO: ${{ github.repository }}
           VERSION: ${{ steps.meta.outputs.version }}
           BUILD: ${{ steps.meta.outputs.build }}
@@ -131,3 +175,8 @@ jobs:
           jq -e '(.versionCode | type == "number") and (.ui.build | type == "number")' dist/latest.json >/dev/null
           cat dist/latest.json
           gh release upload "$app_tag" dist/latest.json --repo "$REPO" --clobber
+          {
+            echo "### 界面 ${VERSION}（${TAG}）已发布"
+            echo
+            echo "已装的梭影下次检查更新时会静默换上（App 的 Release：${app_tag}）。"
+          } >> "$GITHUB_STEP_SUMMARY"

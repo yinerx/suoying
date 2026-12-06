@@ -59,7 +59,7 @@ Linux 截图里正常，不代表 Mac 上也正常。已知的差异：
 
 ## 界面从哪里加载（`UISourcePolicy`、`UISourceLoader`）
 
-1. **开发目录**（只有 Debug 构建读）：`~/Library/Application Support/io.github.yinerx.suoying/ui-dev/`，由 `tools/install-ui-dev.sh` 写入。运行中的 Debug 版会监视它，并自动重新加载。
+1. **开发目录**（只有 Debug 构建读）：`~/Library/Application Support/io.github.yinerx.suoying/ui-dev/`。Debug 版的「界面开发」菜单（`UIDevBuilder`）会盯着 `ui/` 源码自动重建到这里，也可以手动运行 `tools/install-ui-dev.sh`。运行中的 Debug 版会监视这个目录，并自动重新加载。
 2. **签名界面包**：`…/ui/current.nshpkg`。用 App 内置的根公钥 `ui-root.pub` 校验，并且只有比自带界面新时才用。
 3. **自带界面**：`Suoying.app/Contents/Resources/ui/`，随 App 一起签名，版本写在 `build.json`。
 
@@ -69,7 +69,7 @@ Linux 截图里正常，不代表 Mac 上也正常。已知的差异：
 
 | 改了什么 | 怎么看效果 |
 | --- | --- |
-| `ui/` 里的界面 | Linux：`tools/ui-snapshots.sh`，然后看 `ui/.snapshots/*.png`。Mac：`tools/install-ui-dev.sh`，运行中的 Debug 版会立即换上，不用重新构建，也不用重新授权 |
+| `ui/` 里的界面 | Linux：`tools/ui-snapshots.sh`，然后看 `ui/.snapshots/*.png`。Mac：什么都不用做。Debug 版的「界面开发 → 源码改动后自动重建」默认打开，保存后一两秒面板就换上新界面，不用重新构建，也不用重新授权 |
 | SwitcherCore 纯逻辑 | `swift test`（Linux、Mac 都能跑） |
 | Swift 宿主或原生内核 | Mac 上用 Xcode 构建。签名身份固定，授权保留 |
 | `bridge/` | Mac 上用 Xcode 构建，由预构建脚本调 cargo。Linux 上能做的只有交叉 `cargo check` |
@@ -77,7 +77,7 @@ Linux 截图里正常，不代表 Mac 上也正常。已知的差异：
 ## 发版
 
 - **App 版本**：照旧推 `x.y.z` tag，见 BUILD.md 6.1。自带界面打包进 `.app`。
-- **只更新界面**：先把 `ui/nsh.json` 的 `build` 加一并提交，再推 `ui-<build>` tag，见 BUILD.md 6.4。
+- **只更新界面**：在 GitHub 上进入 Actions → UI Release → Run workflow。它会自动给 build 加一、提交、打 `ui-<build>` tag 并发布，见 BUILD.md 6.4。
   - 签名界面包会挂在一个不标为 latest 的 Release 上，同时改写最新 App Release 的 `latest.json`，写入 `ui` 段。
   - App 检查更新时静默下载，校验 sha256 和签名，等面板收起再热重载。
   - 新包 10 秒内画不出首帧，就回滚到上一版。

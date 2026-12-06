@@ -123,7 +123,7 @@ tools/make_icon.py                 占位图标生成脚本
 tools/make-signing-cert.sh         在 Mac 上生成固定签名身份「Suoying Signing」（自签名代码签名证书）
 tools/make-ui-keys.sh              生成 nsh 界面包的签名密钥（根 / 发布）与根公钥 ui-root.pub
 tools/build-ui.sh                  把 ui/ 打包成 bundle.js + app.json + capabilities.json（Xcode 预构建脚本调用）
-tools/install-ui-dev.sh            只改界面时：打包到开发目录，运行中的 Debug 版自动重新加载
+tools/install-ui-dev.sh            只改界面时：打包到开发目录，运行中的 Debug 版自动重新加载（Debug 版的「界面开发」菜单会自动做）
 tools/ui-snapshots.sh              Linux 上把界面渲染成截图（ui-fixtures 生成状态、make_ui_fixture_images.py 生成假图）
 docs/nsh-spike.md                  nsh 可行性探针记录与待 Mac 实测项
 docs/HANDOFF-nsh.md                nsh 重构的交接说明：架构、数据流、开发循环、发版、待办

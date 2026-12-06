@@ -39,6 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshHotkeys()
         showOnboardingIfNeeded()
         updater.startAutomaticChecks()
+        #if DEBUG
+        UIDevBuilder.shared.start()
+        #endif
     }
 
     func applicationWillTerminate(_ notification: Notification) {

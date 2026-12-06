@@ -83,14 +83,18 @@ App 是菜单栏 App（`LSUIElement`），启动后没有 Dock 图标，只在�
 
 界面来源的优先级（`UISourcePolicy`）：Debug 构建下的开发目录 → Application Support 里校验通过的签名包 → `.app` 内置。
 
-**只改界面时的开发循环（不重新构建 App、不动授权）**：
+**只改界面时的开发循环（不重新构建 App、不动授权、不用敲命令）**：
 
-```bash
-git pull
-tools/install-ui-dev.sh     # 打包到 ~/Library/Application Support/io.github.yinerx.suoying/ui-dev/
-```
+Debug 版梭影的菜单栏里有「界面开发」子菜单：
 
-正在运行的 **Debug** 版梭影监视这个目录，0.3 秒内自动重新加载界面。Release 版不读开发目录。删掉 `ui-dev/` 即回到内置界面。
+- **源码改动后自动重建**：默认打开。App 每秒检查一次仓库里的 `ui/` 源码（`App.tsx`、`nsh.json`、`src/`、`assets/`），有改动就调 `tools/build-ui.sh`，把界面重建到 `~/Library/Application Support/io.github.yinerx.suoying/ui-dev/`，面板随即换上。所以改完 TSX 保存，过一两秒再按 ⌘Tab 看就行；从 Linux 经 sshfs 写进来的改动也一样。
+- **立即重建界面**：菜单打开时可以按 ⌘R。
+- 子菜单第一行显示状态，例如「14:03:22 重建完成（1.8 秒），已换上」或「重建失败：……」。**查看构建日志**会打开完整输出，位置是 `~/Library/Logs/Suoying/ui-build.log`。
+- **重启梭影**：打开「nsh 界面」开关后要重启才生效，可以直接点这里。
+
+仓库位置取自编译时的源文件路径，所以 Debug 版要在构建它的那台 Mac 上运行。构建依赖 nsh CLI（第 1 节）。
+
+不想开 App 时也可以手动运行 `tools/install-ui-dev.sh`，效果相同。Release 版不读开发目录，删掉 `ui-dev/` 就回到内置界面。
 
 **延迟与错误日志**（每次推送到画出的耗时，`present` 是面板出现的首帧，`update` 是之后的刷新）：
 
@@ -281,14 +285,17 @@ tools/make-ui-keys.sh
 - 根公钥复制到 `App/Resources/ui-root.pub`：App 只信任它签过的界面包。公钥不是秘密，可以提交；不提交的话把同样的内容填进仓库变量 `SUOYING_UI_ROOT_PUB`，CI 构建时补上。没有根公钥的构建不加载单独发布的界面包，只用自带界面。
 - 按脚本提示添加 secrets `SUOYING_UI_RELEASE_SECRET`、`SUOYING_UI_RELEASE_CERT`。
 
-**发布一版界面**：
+**发布一版界面**（在网页上点按钮即可）：
 
-1. 把 `ui/nsh.json` 的 `build` 加一（`version` 按需改），提交并推到 `main`。
-2. 打 tag `ui-<build>` 并推送，例如 `git tag ui-2 && git push origin ui-2`。
+1. 界面改动已经合进 `main`，并推到 GitHub。
+2. 打开 GitHub 仓库 → **Actions** → **UI Release** → **Run workflow**，分支选 `main`。版本号可以留空（沿用 `ui/nsh.json` 的 `version`），也可以填一个新的，例如 `0.2.0`。点运行。
 3. `.github/workflows/ui-release.yml` 自动：
+   - 把 `ui/nsh.json` 的 `build` 加一，取它和已有 `ui-*` tag 中较大的那个再加一；提交到 `main`，并打 tag `ui-<build>`；
    - 核对 tag 与 `build` 一致，`nsh publish` 签名打包，并用根公钥 `nsh verify` 验一遍；
    - 建一个**不标为 latest** 的 Release `ui-<build>`，挂上 `Suoying-UI.nshpkg`；
    - 在当前最新 App Release 的 `latest.json` 里写入 `ui` 段（`version`、`build`、`minHostApi`、`downloadUrl`、`sha256`）。
+
+也可以照旧手动发：改好 `build` 并提交，然后推 tag `ui-<build>`。如果 `main` 开了分支保护、禁止 Actions 直接推送，就只能手动发。
 
 改了宿主协议（`ui/src/protocol.ts` 的 `PROTOCOL_VERSION` 与 `SwitcherUIState.protocolVersion`）的界面需要新 App，按 6.1 正常发 App 版本，不要走这里。
 

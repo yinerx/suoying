@@ -3,7 +3,7 @@ import XCTest
 @testable import SwitcherCore
 
 final class UIPackageReleaseParsingTests: XCTestCase {
-    private let hash = String(repeating: "ab", count: 32)
+    private let sampleSHA256 = String(repeating: "ab", count: 32)
 
     private func manifest(ui: String?) throws -> UpdateManifest {
         let uiField = ui.map { #", "ui": \#($0)"# } ?? ""
@@ -19,7 +19,7 @@ final class UIPackageReleaseParsingTests: XCTestCase {
         url: String = #""https://example.com/ui-3/Suoying-UI.nshpkg""#, sha256: String? = nil
     ) -> String {
         var fields = [#""version": \#(version)"#, #""build": \#(build)"#, #""downloadUrl": \#(url)"#]
-        fields.append(#""sha256": "\#(sha256 ?? hash)""#)
+        fields.append(#""sha256": "\#(sha256 ?? sampleSHA256)""#)
         if let minHostApi { fields.append(#""minHostApi": \#(minHostApi)"#) }
         return "{" + fields.joined(separator: ", ") + "}"
     }
@@ -30,7 +30,7 @@ final class UIPackageReleaseParsingTests: XCTestCase {
         XCTAssertEqual(ui.build, 3)
         XCTAssertEqual(ui.minHostAPI, 1)
         XCTAssertEqual(ui.downloadURL.absoluteString, "https://example.com/ui-3/Suoying-UI.nshpkg")
-        XCTAssertEqual(ui.sha256, hash)
+        XCTAssertEqual(ui.sha256, sampleSHA256)
     }
 
     /// 与 .github/workflows/ui-release.yml 里 jq 写出的形状一致。
@@ -57,7 +57,7 @@ final class UIPackageReleaseParsingTests: XCTestCase {
     }
 
     func testUppercaseHashIsNormalized() throws {
-        XCTAssertEqual(try manifest(ui: uiJSON(sha256: hash.uppercased())).ui?.sha256, hash)
+        XCTAssertEqual(try manifest(ui: uiJSON(sha256: sampleSHA256.uppercased())).ui?.sha256, sampleSHA256)
     }
 
     func testInvalidUISectionIsIgnoredWithoutBreakingTheAppUpdate() throws {

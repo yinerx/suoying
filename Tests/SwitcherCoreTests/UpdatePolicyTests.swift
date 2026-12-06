@@ -132,11 +132,11 @@ final class UpdatePolicyTests: XCTestCase {
 
         XCTAssertEqual(
             UpdateEndpoints.suoying.manifestURL.absoluteString,
-            "https://github.com/yinerx/suoying/releases/latest/download/latest.json"
+            "https://github.com/yinerx/suoying-release/releases/latest/download/latest.json"
         )
         XCTAssertEqual(
             UpdateEndpoints.suoying.releaseAPIURL.absoluteString,
-            "https://api.github.com/repos/yinerx/suoying/releases/latest"
+            "https://api.github.com/repos/yinerx/suoying-release/releases/latest"
         )
     }
 }

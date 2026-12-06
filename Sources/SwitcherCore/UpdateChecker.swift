@@ -44,8 +44,8 @@ public struct UpdateEndpoints: Equatable, Sendable {
     public static let manifestAssetName = "latest.json"
 
     public static let suoying = UpdateEndpoints(
-        manifestURL: URL(string: "https://github.com/yinerx/suoying/releases/latest/download/latest.json")!,
-        releaseAPIURL: URL(string: "https://api.github.com/repos/yinerx/suoying/releases/latest")!
+        manifestURL: URL(string: "https://github.com/yinerx/suoying-release/releases/latest/download/latest.json")!,
+        releaseAPIURL: URL(string: "https://api.github.com/repos/yinerx/suoying-release/releases/latest")!
     )
 }
 

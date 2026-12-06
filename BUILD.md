@@ -223,10 +223,12 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
    ```
 4. `.github/workflows/build.yml` 自动运行：
    - `build` job（`permissions: contents: read`，`macos-26`）：`xcodegen generate` → `swift test` → `xcodebuild test` → Release 构建 → `ditto` 打包 `dist/Suoying.zip`，并从构建出的 `Suoying.app/Contents/Info.plist` 读取 `versionName`、`versionCode`、`minimumSystemVersion` 与 ZIP 的 SHA-256。
-   - `release` job（仅在 `push` 且 `refs/tags/` 时触发，`permissions: contents: write`）：
+   - `release` job（仅在 `push` 且 `refs/tags/` 时触发，通过 `RELEASE_REPO_TOKEN` 发布到公开分发仓库 `yinerx/suoying-release`）：
      1. 校验 `versionCode` 为非负整数，且去掉可选前缀 `v` 后的 tag 名与 `Info.plist` 的 `versionName` 一致（不一致时直接失败，防止把错误版本号写入 `latest.json`；该校验不影响分支 / PR 构建）。
      2. 用 `git log` 提取自上一个 tag 以来的提交标题作为 `changelog`，并用 `jq` 生成 `dist/latest.json`（自动转义引号与换行）。
-     3. 用 `gh release create` 创建 Release，挂载固定文件名的 `dist/Suoying.zip` 与 `dist/latest.json`。
+     3. 用 `gh release create --repo yinerx/suoying-release --target main` 创建 Release，挂载固定文件名的 `dist/Suoying.zip` 与 `dist/latest.json`。
+
+> **跨仓库发布 Token**：App Release 与 UI 热更新包统一发布到公开分发仓库 `yinerx/suoying-release`，需在主仓库 secrets 配置 `RELEASE_REPO_TOKEN`（Fine-grained PAT，仅授予 `yinerx/suoying-release` 的 `Contents: Read and write` 权限）。
 
 > **签名**：CI 用与本机相同的自签名证书「Suoying Signing」签名，每个版本签名身份一致：用户更新后系统权限保留，App 内更新会严格比对签名身份。证书通过 GitHub secrets 提供（仓库里不提交任何证书或密钥）：
 >
@@ -249,7 +251,7 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
   "versionCode": 2,
   "versionName": "0.0.2",
   "changelog": "- 新增 App 内检查更新（菜单栏入口、自动检查与签名校验）\n- 修复部分边界问题",
-  "downloadUrl": "https://github.com/yinerx/suoying/releases/download/0.0.2/Suoying.zip",
+  "downloadUrl": "https://github.com/yinerx/suoying-release/releases/download/0.0.2/Suoying.zip",
   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "minimumSystemVersion": "26.0",
   "publishedAt": "2026-12-03T02:30:00Z"
@@ -261,8 +263,8 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
 - **菜单入口**：菜单栏 → 「检查更新…」（手动检查）与「自动检查更新」开关（默认开启，存在 UserDefaults 的 `automaticallyCheckForUpdates`）。
 - **自动检查**：开关开启时，每次启动后延迟约 30 秒检查一次，不看上次检查的时间，所以重启就会查。之后每小时判断一次，距上次成功检查满 6 小时（或从未成功过）再发起请求。失败不记检查时间，约一小时后重试；失败静默不弹窗；同一 `versionCode` 提示过一次后记录到 `dismissedUpdateVersionCode`，自动检查不再重复弹窗，手动「检查更新…」仍会正常提示。
 - **网络来源与回退**：
-  1. 主源：`https://github.com/yinerx/suoying/releases/latest/download/latest.json`（普通文件下载，`URLSession` 自动跟随 302 跳转）。
-  2. 仅当主源遇到可重试错误（网络不通 / 超时、HTTP 403 / 429、5xx）时，回退请求 `https://api.github.com/repos/yinerx/suoying/releases/latest`，从 `assets` 中精确查找名为 `latest.json` 的附件并下载其 `browser_download_url`（绝不拿 `tag_name` / `name` 比版本；若无该附件则提示无法判断）。404 与 JSON 格式错误不回退。
+  1. 主源：`https://github.com/yinerx/suoying-release/releases/latest/download/latest.json`（普通文件下载，`URLSession` 自动跟随 302 跳转）。
+  2. 仅当主源遇到可重试错误（网络不通 / 超时、HTTP 403 / 429、5xx）时，回退请求 `https://api.github.com/repos/yinerx/suoying-release/releases/latest`，从 `assets` 中精确查找名为 `latest.json` 的附件并下载其 `browser_download_url`（绝不拿 `tag_name` / `name` 比版本；若无该附件则提示无法判断）。404 与 JSON 格式错误不回退。
   3. 遇到 HTTP 403 / 429 时给出可读中文提示（建议换个网络或稍后再试），不只显示状态码。
   4. 所有请求均携带非空 `User-Agent: Suoying/<versionName> (macOS)`；超时 15 秒。
 - **版本判断与下载**：严格只比较 `versionCode` 整数（`versionName` 不参与比较）；下载严格使用 `latest.json` 中的 `downloadUrl`（强制 `https`），不自行拼接地址。
@@ -292,8 +294,8 @@ tools/make-ui-keys.sh
 3. `.github/workflows/ui-release.yml` 自动：
    - 把 `ui/nsh.json` 的 `build` 加一，取它和已有 `ui-*` tag 中较大的那个再加一；提交到 `main`，并打 tag `ui-<build>`；
    - 核对 tag 与 `build` 一致，`nsh publish` 签名打包，并用根公钥 `nsh verify` 验一遍；
-   - 建一个**不标为 latest** 的 Release `ui-<build>`，挂上 `Suoying-UI.nshpkg`；
-   - 在当前最新 App Release 的 `latest.json` 里写入 `ui` 段（`version`、`build`、`minHostApi`、`downloadUrl`、`sha256`）。
+   - 在公开分发仓库 `yinerx/suoying-release` 建一个**不标为 latest** 的 Release `ui-<build>`，挂上 `Suoying-UI.nshpkg`；
+   - 在 `yinerx/suoying-release` 当前最新 App Release 的 `latest.json` 里写入 `ui` 段（`version`、`build`、`minHostApi`、`downloadUrl`、`sha256`）。
 
 也可以照旧手动发：改好 `build` 并提交，然后推 tag `ui-<build>`。如果 `main` 开了分支保护、禁止 Actions 直接推送，就只能手动发。
 

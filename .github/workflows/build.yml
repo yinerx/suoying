@@ -202,16 +202,19 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # 仅在推送 tag（refs/tags/）时创建 GitHub Release 并挂载固定文件名的 Suoying.zip 与 latest.json。
+  # 仅在推送 tag（refs/tags/）时在公开分发仓库（yinerx/suoying-release）创建 GitHub Release
+  # 并挂载固定文件名的 Suoying.zip 与 latest.json。
   # main 分支、功能分支、PR 和手动触发（workflow_dispatch）均不会执行此 job。
-  # 权限收口：只有本 job 申请 contents: write，build job 保持 contents: read。
+  # 跨仓库发布使用 secret RELEASE_REPO_TOKEN（只授 yinerx/suoying-release 的 Contents 读写权限）。
   release:
     needs: build
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
+    env:
+      RELEASE_REPO: yinerx/suoying-release
     steps:
       - uses: actions/checkout@v4
         with:
@@ -230,7 +233,7 @@ jobs:
           VERSION_CODE: ${{ needs.build.outputs.version_code }}
           MIN_MACOS: ${{ needs.build.outputs.min_macos }}
           SHA256: ${{ needs.build.outputs.sha256 }}
-          REPO: ${{ github.repository }}
+          REPO: ${{ env.RELEASE_REPO }}
         run: |
           set -euo pipefail
           test -f dist/Suoying.zip
@@ -295,14 +298,20 @@ jobs:
 
       - name: Create GitHub Release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
           TAG: ${{ github.ref_name }}
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
         run: |
           set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::缺少 secret RELEASE_REPO_TOKEN：请在主仓库 secrets 中配置对 ${RELEASE_REPO} 有 Contents 读写权限的 Fine-grained PAT。"
+            exit 1
+          fi
           # 仅挂载固定文件名的安装包与更新清单：Suoying.zip 与 latest.json
           gh release create "$TAG" \
             dist/Suoying.zip \
             dist/latest.json \
+            --repo "$RELEASE_REPO" \
+            --target main \
             --title "梭影 ${VERSION_NAME}" \
             --notes-file dist/release-notes.md

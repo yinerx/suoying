@@ -55,8 +55,8 @@ macOS 菜单栏小工具：按 `⌘Tab` 呼出多行大缩略图切换器，只�
 - **自动检查**：每次启动约 30 秒后在后台检查一次，所以重启一下就会查；运行中距上次成功检查满 6 小时再查。网络或服务异常时静默不打扰。同一新版本（按 `versionCode`）只自动提醒一次，手动检查不受这个限制。
 - **界面更新**（用 nsh 界面时）：检查时如果发现新的界面包，就静默下载并换上，不弹窗。手动「检查更新…」会等界面也更新完，再在提示里说明结果。菜单顶部第二行显示当前界面的版本和来源（随 App 自带 / 已单独更新 / 开发目录）。
 - **更新机制**：
-  1. 先直接读取 `https://github.com/yinerx/suoying/releases/latest/download/latest.json`（跟随跳转）；
-  2. 仅在网络异常、403 / 429 或 5xx 等可重试失败时，回退至 GitHub Release API（`api.github.com/repos/yinerx/suoying/releases/latest`）查找名为 `latest.json` 的附件再解析（绝不拿 `tag_name` 比版本）；403 / 429 时给出「换个网络或稍后再试」的中文提示；
+  1. 先直接读取 `https://github.com/yinerx/suoying-release/releases/latest/download/latest.json`（跟随跳转）；
+  2. 仅在网络异常、403 / 429 或 5xx 等可重试失败时，回退至 GitHub Release API（`api.github.com/repos/yinerx/suoying-release/releases/latest`）查找名为 `latest.json` 的附件再解析（绝不拿 `tag_name` 比版本）；403 / 429 时给出「换个网络或稍后再试」的中文提示；
   3. 只比较 `versionCode` 整数判断是否有新版，只从 `latest.json` 的 `downloadUrl`（强制 `https`）下载，所有请求均带 `User-Agent: Suoying/<versionName> (macOS)`；
   4. 下载解压后校验可选 SHA-256、核对 `CFBundleVersion` 与 `CFBundleIdentifier`，并用 `Security.framework` 公开 API 比对代码签名。签名校验通过，或当前运行的是 ad-hoc / 未签名构建而无法比对签名身份时，会自动替换当前运行的 App 并重新打开；代码签名或应用标识不一致则拒绝安装并删除临时文件；目标所在目录不可写或无法启动替换脚本时，退回在访达中显示新版由用户手动安装。
   5. 本机构建和发布版都用固定的自签名证书「Suoying Signing」签名（`tools/make-signing-cert.sh` 生成），designated requirement 绑定证书而不是 cdhash，所以重新构建、App 内更新后辅助功能与屏幕录制授权都保留；从 ad-hoc 版本切换过来时需要最后重新授权一次。见 [BUILD.md](BUILD.md#2-生成工程并构建)。
@@ -68,7 +68,7 @@ macOS 菜单栏小工具：按 `⌘Tab` 呼出多行大缩略图切换器，只�
   "versionCode": 2,
   "versionName": "0.0.2",
   "changelog": "- 新增 App 内检查更新",
-  "downloadUrl": "https://github.com/yinerx/suoying/releases/download/0.0.2/Suoying.zip",
+  "downloadUrl": "https://github.com/yinerx/suoying-release/releases/download/0.0.2/Suoying.zip",
   "sha256": "<64位十六进制SHA-256>",
   "minimumSystemVersion": "26.0",
   "publishedAt": "2026-12-03T02:30:00Z"

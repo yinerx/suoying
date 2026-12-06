@@ -10,8 +10,9 @@ name: UI Release
 #
 # 1. 用 nsh CLI（与 bridge/Cargo.toml 同版本）把 ui/ 打成签名包 Suoying-UI.nshpkg，发布密钥来自 secrets；
 #    用根公钥（App/Resources/ui-root.pub 或仓库变量 SUOYING_UI_ROOT_PUB）验一遍。
-# 2. 建一个不标为 latest 的 Release `ui-<build>` 挂上包（App 的「最新版」仍指向 App 的 Release）。
-# 3. 改写当前最新 App Release 的 latest.json，写入 `ui` 段。已装的 App 下次检查更新时静默下载、
+# 2. 在公开分发仓库（yinerx/suoying-release）建一个不标为 latest 的 Release `ui-<build>` 挂上包
+#    （App 的「最新版」仍指向 App 的 Release），跨仓库操作使用 secret RELEASE_REPO_TOKEN。
+# 3. 改写公开分发仓库当前最新 App Release 的 latest.json，写入 `ui` 段。已装的 App 下次检查更新时静默下载、
 #    校验 sha256 与签名后热重载界面；不重启、不换 App、不重新授权。
 #
 # 界面改了宿主协议（ui/src/protocol.ts 的 PROTOCOL_VERSION）时不要走这里：那需要新 App，正常发 App 版本。
@@ -36,7 +37,17 @@ jobs:
       contents: write
     env:
       NSH_VERSION: v0.8.1
+      RELEASE_REPO: yinerx/suoying-release
     steps:
+      - name: Check release repo token
+        env:
+          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_REPO_TOKEN" ]; then
+            echo "::error::缺少 secret RELEASE_REPO_TOKEN：请在主仓库 secrets 中配置对 ${RELEASE_REPO} 有 Contents 读写权限的 Fine-grained PAT。"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       # 网页上点 Run workflow：build 取「nsh.json 的 build」与「已有 ui-* tag」中较大的加一，提交、打 tag。
@@ -141,7 +152,7 @@ jobs:
 
       - name: Create UI release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
           TAG: ${{ steps.bump.outputs.tag || github.ref_name }}
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
@@ -149,13 +160,15 @@ jobs:
           printf '只更新切换面板界面（nsh 签名包），已安装的梭影会在检查更新时静默换上，无需重新授权。\n\nSHA-256 (`Suoying-UI.nshpkg`): `%s`\n' \
             "$(cat dist/Suoying-UI.nshpkg.sha256)" > dist/notes.md
           gh release create "$TAG" dist/Suoying-UI.nshpkg \
+            --repo "$RELEASE_REPO" \
+            --target main \
             --title "梭影界面 ${VERSION}（${TAG}）" --notes-file dist/notes.md --latest=false
 
       - name: Point latest.json at the new UI package
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
           TAG: ${{ steps.bump.outputs.tag || github.ref_name }}
-          REPO: ${{ github.repository }}
+          REPO: ${{ env.RELEASE_REPO }}
           VERSION: ${{ steps.meta.outputs.version }}
           BUILD: ${{ steps.meta.outputs.build }}
           PROTOCOL: ${{ steps.meta.outputs.protocol }}
@@ -178,5 +191,5 @@ jobs:
           {
             echo "### 界面 ${VERSION}（${TAG}）已发布"
             echo
-            echo "已装的梭影下次检查更新时会静默换上（App 的 Release：${app_tag}）。"
+            echo "已装的梭影下次检查更新时会静默换上（分发仓库：${REPO}，App Release：${app_tag}）。"
           } >> "$GITHUB_STEP_SUMMARY"

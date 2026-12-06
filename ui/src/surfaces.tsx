@@ -4,6 +4,7 @@
 // 用半透明底 + 细描边近似，只为看清层次，不追求还原折射。
 
 import { platform, View } from "nsh";
+import { FEATHER_REACH, featherMask } from "./feather";
 import { Theme, type Palette } from "./palette";
 import type { Appearance } from "./protocol";
 
@@ -32,22 +33,37 @@ export function GlassTray(props: { palette: () => Palette; appearance: () => App
   );
 }
 
-/** 凝实芯：托盘内一块边缘羽化的纸色 / 墨色内容层，托住文字；芯外一圈是清透的折光边。 */
-export function GlassCore(props: { palette: () => Palette }) {
+/**
+ * 凝实芯：托盘内一块边缘羽化的纸色 / 墨色内容层，托住文字；芯外一圈是清透的折光边。
+ * SwiftUI 版是圆角矩形 `.blur(radius: coreFeather)`；这里用两层渐变遮罩（外层横向、内层纵向）做同样的高斯羽化，
+ * 因为 Mac 上普通 View 的 `filter: blur()` 不生效（见 feather.ts）。
+ */
+export function GlassCore(props: { palette: () => Palette; size: () => { width: number; height: number } }) {
+  const sigma = Theme.coreFeather;
+  const reach = FEATHER_REACH * sigma;
+  const solidWidth = () => Math.max(0, props.size().width - Theme.coreInset * 2);
+  const solidHeight = () => Math.max(0, props.size().height - Theme.coreInset * 2);
   return (
     <View
+      importantForAccessibility="no"
       style={{
         pointerEvents: "none",
         position: "absolute",
-        left: Theme.coreInset,
-        top: Theme.coreInset,
-        right: Theme.coreInset,
-        bottom: Theme.coreInset,
-        borderRadius: Theme.glassPanelCorner - Theme.coreInset,
-        backgroundColor: props.palette().coreFill,
-        filter: `blur(${Theme.coreFeather}px)`,
+        left: Theme.coreInset - reach,
+        top: Theme.coreInset - reach,
+        width: solidWidth() + reach * 2,
+        height: solidHeight() + reach * 2,
+        maskImage: featherMask("to right", solidWidth(), sigma),
       }}
-    />
+    >
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: props.palette().coreFill,
+          maskImage: featherMask("to bottom", solidHeight(), sigma),
+        }}
+      />
+    </View>
   );
 }
 

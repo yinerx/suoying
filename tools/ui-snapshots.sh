@@ -34,7 +34,9 @@ python3 "$ROOT/tools/make_ui_fixture_images.py" "$GEN/images.ts"
 # 3. 截图。
 cd "$ROOT/ui"
 # 交互测试无头运行（要模拟宿主的处理函数，--target linux 不支持）。
-nsh test tests/onboarding.logic.test.tsx
+for suite in tests/onboarding.logic.test.tsx tests/feather.logic.test.tsx; do
+  nsh test "$suite"
+done
 for suite in tests/snapshots.test.tsx tests/onboarding.test.tsx; do
   xvfb-run -a -s "-screen 0 2560x1600x24" nsh test "$suite" --target linux
 done

@@ -45,6 +45,18 @@ NshSurface（Swift 封装）── C ABI ──▶ bridge/（Rust staticlib，ns
 - **布局**：不在 TS 里重算。行列拆分、每行居中偏移、滚动与否都由 `PanelGeometry` 算好下发，所以两边只有一份算法。
 - **沙箱**：界面只能读 `${dataDir}`（`~/Library/Caches/io.github.yinerx.suoying/nsh/`），不能联网，也不能执行进程。
 
+## Mac 与 Linux 渲染差异（写 TSX 时注意）
+
+Linux 截图里正常，不代表 Mac 上也正常。已知的差异：
+
+- **`filter` 只对图片生效**：
+  - nsh 0.8.1 的 macOS 后端只把 `filter`（`blur()`、`saturate()` 等色彩矩阵）烤进 `<Image>` 自己的像素；
+  - 普通 View 上只认 `filter: opacity()`，外层 View 的 filter 也不会传给里面的图片；
+  - GTK 后端都支持，所以 Linux 截图看不出来。
+  - 所以羽化用嵌套的渐变遮罩来做，见 `ui/src/feather.ts`；降饱和写在每张图片上。
+- **`mask-image` 每个 View 只认第一张渐变**：要叠加两个方向的遮罩，就用两层 View 嵌套。
+- **`glassEffect` 优先**：在 Mac 上，`glassEffect` 和 `backdropFilter` 同时设置时只用玻璃；`backdropFilter` 只在 Linux 预览和没有玻璃的系统上起作用。
+
 ## 界面从哪里加载（`UISourcePolicy`、`UISourceLoader`）
 
 1. **开发目录**（只有 Debug 构建读）：`~/Library/Application Support/io.github.yinerx.suoying/ui-dev/`，由 `tools/install-ui-dev.sh` 写入。运行中的 Debug 版会监视它，并自动重新加载。

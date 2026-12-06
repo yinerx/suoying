@@ -33,7 +33,7 @@ export function Switcher(props: { state: () => SwitcherState }) {
     >
       {() =>
         glass()
-          ? untracked(() => [<GlassTray palette={p} appearance={appearance} />, <GlassCore palette={p} />])
+          ? untracked(() => [<GlassTray palette={p} appearance={appearance} />, <GlassCore palette={p} size={() => ({ width: layout().contentWidth, height: layout().contentHeight })} />])
           : untracked(() => <PaperBackground palette={p} appearance={appearance} />)
       }
       {() =>

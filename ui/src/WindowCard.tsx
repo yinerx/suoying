@@ -94,16 +94,19 @@ function Thumbnail(props: CardProps & { item: () => Item | undefined; selected: 
         ...Motion.selection(appearance(), "transform, scale, opacity, box-shadow, border-color"),
       }}
     >
-      <View style={{ position: "absolute", left: 3, top: 3, right: 3, bottom: 3, filter: `saturate(${saturation()})` }}>
-        <Artwork item={props.item} state={props.state} />
+      <View style={{ position: "absolute", left: 3, top: 3, right: 3, bottom: 3 }}>
+        <Artwork item={props.item} state={props.state} filter={() => `saturate(${saturation()})`} />
       </View>
       {() => (props.item()?.minimized ? <MinimizedBadge state={props.state} /> : null)}
     </View>
   );
 }
 
-/** 缩略图画面或默认大图标；有画面时左下角叠应用图标角标。 */
-function Artwork(props: { item: () => Item | undefined; state: () => SwitcherState }) {
+/**
+ * 缩略图画面或默认大图标；有画面时左下角叠应用图标角标。
+ * `filter`（降饱和）写在每张图片自己身上：Mac 上的 nsh 只把图片自己的 filter 烤进像素，外层 View 的会被忽略。
+ */
+function Artwork(props: { item: () => Item | undefined; state: () => SwitcherState; filter: () => string }) {
   const appearance = () => props.state().appearance;
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
@@ -113,7 +116,7 @@ function Artwork(props: { item: () => Item | undefined; state: () => SwitcherSta
           return (
             <Image
               src={item.thumbnail}
-              style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: Theme.thumbCorner - 2, ...Motion.thumbnailFade(appearance()) }}
+              style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: Theme.thumbCorner - 2, filter: props.filter(), ...Motion.thumbnailFade(appearance()) }}
             />
           );
         }
@@ -121,7 +124,7 @@ function Artwork(props: { item: () => Item | undefined; state: () => SwitcherSta
           return (
             <Image
               src={item.icon}
-              style={{ width: Detail.placeholderIconSize, height: Detail.placeholderIconSize, opacity: 0.88 }}
+              style={{ width: Detail.placeholderIconSize, height: Detail.placeholderIconSize, opacity: 0.88, filter: props.filter() }}
             />
           );
         }
@@ -129,13 +132,13 @@ function Artwork(props: { item: () => Item | undefined; state: () => SwitcherSta
       }}
       {() => {
         const item = props.item();
-        return item?.thumbnail && item.icon ? <CornerIcon src={item.icon} solid={appearance().prefersSolidFills} /> : null;
+        return item?.thumbnail && item.icon ? <CornerIcon src={item.icon} solid={appearance().prefersSolidFills} filter={props.filter} /> : null;
       }}
     </View>
   );
 }
 
-function CornerIcon(props: { src: string; solid: boolean }) {
+function CornerIcon(props: { src: string; solid: boolean; filter: () => string }) {
   return (
     <View
       style={{
@@ -147,7 +150,7 @@ function CornerIcon(props: { src: string; solid: boolean }) {
         backgroundColor: `rgba(0, 0, 0, ${props.solid ? 0.62 : 0.35})`,
       }}
     >
-      <Image src={props.src} style={{ width: Detail.cornerIconSize, height: Detail.cornerIconSize }} />
+      <Image src={props.src} style={{ width: Detail.cornerIconSize, height: Detail.cornerIconSize, filter: props.filter() }} />
     </View>
   );
 }

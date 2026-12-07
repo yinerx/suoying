@@ -32,6 +32,7 @@ enum SnapshotHarness {
             ("privacy-dark", true, {}),
             ("about-light", false, { model.page = .about }),
             ("about-dark", true, {}),
+            ("about-update-light", false, { UpdateBadge.shared.latestVersion = "0.0.12"; UpdateBadge.shared.hasUpdate = true }),
         ]
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.borderless], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: ZStack {

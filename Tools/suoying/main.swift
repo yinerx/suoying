@@ -182,7 +182,6 @@ func enclosingAppInfo() -> (version: String?, build: String?, appPath: String?) 
     let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
     let resolved = (Bundle.main.executableURL ?? exe).resolvingSymlinksInPath()
     let contents = resolved.deletingLastPathComponent().deletingLastPathComponent()
-    let plist = contents.appendingPathComponent("Info.plist")
     return appInfo(contents: contents)
 }
 

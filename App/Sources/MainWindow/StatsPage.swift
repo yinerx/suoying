@@ -23,15 +23,18 @@ struct PeriodToolbar: View {
                 Button { model.step(-1) } label: { Image(systemName: "chevron.left").frame(width: 22, height: 20) }
                     .keyboardShortcut(.leftArrow, modifiers: .command)
                     .help("上一\(unitName)（⌘←）")
-                Button(Formatters.relativePeriodName(model.period)) { model.goToToday() }
-                    .disabled(model.isCurrentPeriod)
-                    .help("回到今天")
+                Button { model.goToToday() } label: {
+                    Text(Formatters.relativePeriodName(model.period)).fixedSize().padding(.horizontal, 4)
+                }
+                .disabled(model.isCurrentPeriod)
+                .help("回到今天")
                 Button { model.step(1) } label: { Image(systemName: "chevron.right").frame(width: 22, height: 20) }
                     .keyboardShortcut(.rightArrow, modifiers: .command)
                     .disabled(!model.canGoForward)
                     .help("下一\(unitName)（⌘→）")
             }
             .buttonStyle(.borderless)
+            .fixedSize()
             .padding(.horizontal, 4)
             .frame(height: 24)
             .background(Capsule().fill(Color.primary.opacity(0.06)))
@@ -44,8 +47,9 @@ struct PeriodToolbar: View {
                 .controlSize(.small)
             }
             ExportMenu(model: model, appFilter: exportApp)
-            Button { model.page = .about } label: { Text(">_").font(.system(size: 11, design: .monospaced)) }
+            Button { model.page = .about } label: { Text(">_").font(.system(size: 11, design: .monospaced)).fixedSize() }
                 .controlSize(.small)
+                .fixedSize()
                 .help("命令行工具 suoying")
         }
     }
@@ -164,7 +168,7 @@ private struct StatsBody: View {
                 Card("触发方式") {
                     DonutChart(slices: triggerSlices, centerValue: report.total.formatted(), centerLabel: "次")
                 }
-                .frame(width: 300)
+                .frame(width: 320)
             }
             HStack(alignment: .top, spacing: 14) {
                 RankingCard(model: model, report: report, colors: colors)

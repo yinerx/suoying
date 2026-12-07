@@ -15,7 +15,8 @@ struct SettingsPage<Content: View>: View {
                 content
             }
             .padding(20)
-            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: 820, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .modifier(PanelTokensModifier())
     }

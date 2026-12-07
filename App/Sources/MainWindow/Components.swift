@@ -393,7 +393,7 @@ struct StackedBarChart: View {
             Chart {
                 ForEach(segments) { segment in
                     BarMark(
-                        x: .value("时段", segment.bucket),
+                        x: .value("时段", label(segment.bucket)),
                         y: .value("次数", segment.count),
                         width: .ratio(report.period.kind == .month ? 0.7 : 0.6)
                     )
@@ -401,8 +401,20 @@ struct StackedBarChart: View {
                     .opacity(opacity(for: segment.bucket))
                     .cornerRadius(2)
                 }
+                if hovered == nil, let busiest, let bucket = report.buckets.first(where: { $0.index == busiest }) {
+                    PointMark(x: .value("时段", label(busiest)), y: .value("次数", bucket.total))
+                        .opacity(0)
+                        .annotation(position: .top, spacing: 4) {
+                            Text("最忙 · \(bucket.total.formatted()) 次")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(Color.black.opacity(0.78)))
+                        }
+                }
                 if let hovered, let bucket = report.buckets.first(where: { $0.index == hovered }) {
-                    RuleMark(x: .value("时段", hovered))
+                    RuleMark(x: .value("时段", label(hovered)))
                         .foregroundStyle(Color.primary.opacity(0.12))
                         .lineStyle(StrokeStyle(lineWidth: 1))
                         .annotation(position: .top, spacing: 2, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
@@ -410,13 +422,13 @@ struct StackedBarChart: View {
                         }
                 }
             }
-            .chartXScale(domain: -0.6...(Double(report.buckets.count) - 0.4))
+            .chartXScale(domain: report.buckets.map { label($0.index) })
             .chartXAxis {
-                AxisMarks(values: xTicks) { value in
+                AxisMarks(values: xTicks.map(label)) { value in
                     AxisValueLabel {
-                        if let index = value.as(Int.self) {
-                            Text(label(index))
-                                .font(.system(size: 10, weight: index == busiest ? .bold : .regular))
+                        if let text = value.as(String.self) {
+                            Text(text)
+                                .font(.system(size: 10, weight: text == busiest.map(label) ? .bold : .regular))
                         }
                     }
                 }
@@ -452,9 +464,8 @@ struct StackedBarChart: View {
     private func bucket(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) -> Int? {
         guard let plot = proxy.plotFrame else { return nil }
         let x = location.x - geometry[plot].origin.x
-        guard let value: Double = proxy.value(atX: x) else { return nil }
-        let index = Int(value.rounded())
-        return report.buckets.indices.contains(index) ? index : nil
+        guard let value: String = proxy.value(atX: x) else { return nil }
+        return report.buckets.firstIndex { label($0.index) == value }
     }
 
     private var xTicks: [Int] {
@@ -558,7 +569,7 @@ struct SimpleBarChart: View {
         let peak = values.indices.max { values[$0] < values[$1] }
         Chart {
             ForEach(Array(values.enumerated()), id: \.offset) { item in
-                BarMark(x: .value("时段", item.offset), y: .value("次数", item.element), width: .ratio(0.62))
+                BarMark(x: .value("时段", labels[item.offset]), y: .value("次数", item.element), width: .ratio(0.62))
                     .foregroundStyle(color.opacity(item.offset == peak && item.element > 0 ? 1 : (hovered == item.offset ? 0.7 : 0.35)))
                     .cornerRadius(3)
                     .annotation(position: .top, spacing: 2) {
@@ -571,12 +582,12 @@ struct SimpleBarChart: View {
                     }
             }
         }
-        .chartXScale(domain: -0.6...(Double(values.count) - 0.4))
+        .chartXScale(domain: labels)
         .chartXAxis {
-            AxisMarks(values: Array(stride(from: 0, to: values.count, by: tickEvery))) { value in
+            AxisMarks(values: stride(from: 0, to: values.count, by: tickEvery).map { labels[$0] }) { value in
                 AxisValueLabel {
-                    if let index = value.as(Int.self), labels.indices.contains(index) {
-                        Text(labels[index]).font(.system(size: 10, weight: index == peak ? .bold : .regular))
+                    if let text = value.as(String.self) {
+                        Text(text).font(.system(size: 10, weight: text == peak.map { labels[$0] } ? .bold : .regular))
                     }
                 }
             }
@@ -592,12 +603,11 @@ struct SimpleBarChart: View {
                 Rectangle().fill(.clear).contentShape(Rectangle())
                     .onContinuousHover { phase in
                         guard case .active(let location) = phase, let plot = proxy.plotFrame,
-                              let value: Double = proxy.value(atX: location.x - geometry[plot].origin.x) else {
+                              let value: String = proxy.value(atX: location.x - geometry[plot].origin.x) else {
                             hovered = nil
                             return
                         }
-                        let index = Int(value.rounded())
-                        hovered = values.indices.contains(index) ? index : nil
+                        hovered = labels.firstIndex(of: value)
                     }
             }
         }
@@ -631,13 +641,13 @@ struct DonutChart: View {
                     Text(centerLabel).font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 112, height: 112)
+            .frame(width: 104, height: 104)
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(slices) { slice in
                     HStack(spacing: 6) {
                         Circle().fill(slice.color).frame(width: 7, height: 7)
-                        Text(slice.label).font(.system(size: 12))
-                        Spacer(minLength: 8)
+                        Text(slice.label).font(.system(size: 12)).lineLimit(1).fixedSize()
+                        Spacer(minLength: 6)
                         Text(slice.count.formatted()).font(.system(size: 12, weight: .semibold)).monospacedDigit()
                         Text(Formatters.percent(Double(slice.count) / Double(total)))
                             .font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()

@@ -68,7 +68,7 @@
 
 ## `suoying status`
 
-`running`、`pid`、`app_version`、`app_build`、`app_path`（梭影是否在运行）；`database`（`path`、`exists`、`size_bytes`、`schema_version`）；`recorded_range`（`first_day`、`last_day`）；`total_all_time`；`paused`、`paused_since`；`excluded_apps`；`retention_months`（`null` 为永久保留）；`timezone`。
+`running`、`pid`（梭影是否在运行）；`app_version`、`app_build`、`app_path`（梭影在运行时是正在运行的那一份，否则是命令行工具所在的 App）；`database`（`path`、`exists`、`size_bytes`、`schema_version`）；`recorded_range`（`first_day`、`last_day`）；`total_all_time`；`paused`、`paused_since`；`excluded_apps`；`retention_months`（`null` 为永久保留）；`timezone`。
 
 ## 隐私
 

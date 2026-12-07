@@ -183,6 +183,12 @@ func enclosingAppInfo() -> (version: String?, build: String?, appPath: String?) 
     let resolved = (Bundle.main.executableURL ?? exe).resolvingSymlinksInPath()
     let contents = resolved.deletingLastPathComponent().deletingLastPathComponent()
     let plist = contents.appendingPathComponent("Info.plist")
+    return appInfo(contents: contents)
+}
+
+/// 读 `<App>.app/Contents/Info.plist` 的版本号与 App 路径。
+func appInfo(contents: URL) -> (version: String?, build: String?, appPath: String?) {
+    let plist = contents.appendingPathComponent("Info.plist")
     guard let info = NSDictionary(contentsOf: plist) as? [String: Any] else { return (nil, nil, nil) }
     return (info["CFBundleShortVersionString"] as? String, info["CFBundleVersion"] as? String,
             contents.deletingLastPathComponent().path)
@@ -448,7 +454,8 @@ func runStatus(_ options: Options) {
     let url = StatsStore.defaultURL
     let exists = FileManager.default.fileExists(atPath: url.path)
     let running = NSRunningApplication.runningApplications(withBundleIdentifier: appBundleID).first
-    let info = enclosingAppInfo()
+    // 梭影在运行时报告正在运行的那一份（可能与命令行工具所在的 App 不是同一个版本），否则报告命令行工具所在的 App。
+    let info = running?.bundleURL.map { appInfo(contents: $0.appendingPathComponent("Contents")) } ?? enclosingAppInfo()
     var paused = false
     var pausedSince: Date?
     var range: (first: Int, last: Int)?

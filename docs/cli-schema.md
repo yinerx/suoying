@@ -52,7 +52,7 @@
 - `same_app`：同一 App 内切窗口（来源与目标是同一个 App）的次数，已含在 `total` 里。
 - `by_trigger.key`：`cmd_tab`、`cmd_shift_tab`、`cmd_backtick`。`by_confirm.key`：`release`（松开 ⌘）、`enter`（回车）、`mouse`（点击）。
 - `peak_hour.weekday`：1 为周一，7 为周日。`top_pairs` 不分方向，A→B 与 B→A 合计。
-- `--top N` 控制 `top_apps` 与 `top_pairs` 的条数（默认 10），`app_count` 是周期内出现过的 App 总数。
+- `--top N` 控制 `top_apps` 的条数（默认 10），`app_count` 是周期内出现过的 App 总数。加 `--compare` 时每个 App 多出 `previous_count`（上一周期同口径次数）与 `change`。`stats export --format json` 列出全部 App 并总是带对比字段。
 - `--by app|trigger|confirm|hour|day` 只影响表格模式下主表格的维度；JSON 始终包含全部维度。
 - 加 `--app BUNDLE_ID` 时多出 `app`（`bundle_id`、`name`），`top_apps` / `app_count` 换成 `share`（占全部切换的比例）、`from_apps`（从哪些 App 切来）、`to_apps`（切到它之后又去了哪），`top_pairs` 只保留含这个 App 的组合。
 

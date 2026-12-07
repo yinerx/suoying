@@ -1,0 +1,73 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+import SwitcherCore
+
+/// 仅 Debug 构建：设置环境变量 `SUOYING_SNAPSHOT_DIR` 启动时，把主窗口各页面离屏渲染成 PNG 后退出。
+/// 用于锁屏或无法截屏时检查布局；真实截图仍以屏幕截图为准（离屏渲染不含窗口后面的壁纸与玻璃折射）。
+@MainActor
+enum SnapshotHarness {
+    static var directory: URL? {
+        ProcessInfo.processInfo.environment["SUOYING_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    static func run(model: MainModel, context: MainContext) {
+        guard let directory else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let anchor = ProcessInfo.processInfo.environment["SUOYING_SNAPSHOT_DATE"]
+            .flatMap { StatsPeriod.parseDate($0, calendar: model.calendar) }
+        let detailApp = ProcessInfo.processInfo.environment["SUOYING_SNAPSHOT_APP"]
+        typealias Step = (name: String, dark: Bool, setup: () -> Void)
+        let steps: [Step] = [
+            ("overview-light", false, { model.page = .overview }),
+            ("stats-week-light", false, { model.page = .stats; model.periodKind = .week; if let anchor { model.anchor = anchor } }),
+            ("stats-week-dark", true, { model.page = .stats; model.periodKind = .week }),
+            ("stats-day-light", false, { model.periodKind = .day }),
+            ("stats-day-dark", true, { model.periodKind = .day }),
+            ("stats-month-light", false, { model.periodKind = .month }),
+            ("stats-month-dark", true, { model.periodKind = .month }),
+            ("detail-light", false, { model.periodKind = .week; if let detailApp { model.openDetail(detailApp) } }),
+            ("detail-dark", true, {}),
+            ("appearance-light", false, { model.page = .appearance }),
+            ("behavior-light", false, { model.page = .behavior }),
+            ("privacy-light", false, { model.page = .privacy }),
+            ("permissions-light", false, { model.page = .permissions }),
+            ("about-light", false, { model.page = .about }),
+            ("about-dark", true, { model.page = .about }),
+        ]
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.borderless], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: ZStack {
+            SnapshotBackdrop()
+            MainView(model: model, context: context)
+        }.frame(width: 1180, height: 760))
+        window.contentView = host
+        Task { @MainActor in
+            for step in steps {
+                window.appearance = NSAppearance(named: step.dark ? .darkAqua : .aqua)
+                step.setup()
+                try? await Task.sleep(for: .milliseconds(1200))
+                host.layoutSubtreeIfNeeded()
+                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
+                host.cacheDisplay(in: host.bounds, to: rep)
+                if let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: directory.appendingPathComponent("\(step.name).png"))
+                }
+            }
+            NSApp.terminate(nil)
+        }
+    }
+}
+/// 离屏渲染时代替桌面壁纸的底色。
+private struct SnapshotBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        LinearGradient(
+            colors: scheme == .dark
+                ? [Color(white: 0.16), Color(red: 0.10, green: 0.14, blue: 0.22)]
+                : [Color(red: 0.93, green: 0.85, blue: 0.70), Color(red: 0.55, green: 0.70, blue: 0.80)],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        )
+    }
+}
+#endif

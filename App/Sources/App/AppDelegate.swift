@@ -49,6 +49,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = MainMenuBuilder.make(
             target: self, openWindow: #selector(openMainWindowFromMenu), openSettings: #selector(openSettingsFromMenu)
         )
+        #if DEBUG
+        if SnapshotHarness.directory != nil {
+            SnapshotHarness.run(model: mainModel, context: mainContext)
+            return
+        }
+        #endif
         store.start()
         observeAccessibilityChanges()
         refreshHotkeys()

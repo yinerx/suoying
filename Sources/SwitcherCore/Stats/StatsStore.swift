@@ -44,7 +44,11 @@ public final class StatsStore {
     public static let schemaVersion = 1
 
     /// `~/Library/Application Support/Suoying/stats.sqlite`。命令行工具与 App 用同一个路径。
+    /// 环境变量 `SUOYING_STATS_DB` 可以指向另一份数据库（只用于开发与测试，不影响正常使用）。
     public static var defaultURL: URL {
+        if let override = ProcessInfo.processInfo.environment["SUOYING_STATS_DB"], !override.isEmpty {
+            return URL(fileURLWithPath: (override as NSString).expandingTildeInPath)
+        }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("Suoying", isDirectory: true).appendingPathComponent("stats.sqlite")

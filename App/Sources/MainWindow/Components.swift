@@ -144,11 +144,12 @@ struct PageHeader<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 22, weight: .bold))
                 if let subtitle {
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
-            Spacer()
-            trailing
+            .layoutPriority(-1)
+            Spacer(minLength: 12)
+            trailing.fixedSize()
         }
     }
 }
@@ -426,11 +427,10 @@ struct StackedBarChart: View {
             .chartXAxis {
                 // 分类坐标不能只给部分刻度，所以全部给出，只给需要的刻度写字。
                 AxisMarks(values: report.buckets.map { label($0.index) }) { value in
+                    let text = value.as(String.self) ?? ""
                     AxisValueLabel {
-                        if let text = value.as(String.self), shownTicks.contains(text) {
-                            Text(text)
-                                .font(.system(size: 10, weight: text == busiest.map(label) ? .bold : .regular))
-                        }
+                        Text(shownTicks.contains(text) ? text : "")
+                            .font(.system(size: 10, weight: text == busiest.map(label) ? .bold : .regular))
                     }
                 }
             }
@@ -588,10 +588,10 @@ struct SimpleBarChart: View {
         .chartXScale(domain: labels)
         .chartXAxis {
             AxisMarks(values: labels) { value in
+                let text = value.as(String.self) ?? ""
+                let shown = (labels.firstIndex(of: text) ?? 1) % tickEvery == 0
                 AxisValueLabel {
-                    if let text = value.as(String.self), let index = labels.firstIndex(of: text), index % tickEvery == 0 {
-                        Text(text).font(.system(size: 10, weight: text == peak.map { labels[$0] } ? .bold : .regular))
-                    }
+                    Text(shown ? text : "").font(.system(size: 10, weight: text == peak.map { labels[$0] } ? .bold : .regular))
                 }
             }
         }

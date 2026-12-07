@@ -39,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainContext.sameAppHotkeyChanged = { [weak self] enabled in self?.switcher.setSameAppHotkey(enabled: enabled) }
         mainContext.permissionsChanged = { [weak self] in self?.refreshHotkeys() }
         statusMenu = StatusMenuController(
-            onShowPermissions: { [weak self] in self?.mainWindow.show(page: .permissions) },
+            onShowPermissions: { [weak self] in self?.mainWindow.show(page: .privacy) },
             onSameAppHotkeyChanged: { [weak self] enabled in self?.switcher.setSameAppHotkey(enabled: enabled) },
             onCheckForUpdates: { [weak self] in self?.updater.checkManually() },
             onMenuWillOpen: { [weak self] in self?.refreshHotkeys() },
@@ -79,14 +79,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 关掉主窗口不退出：梭影是常驻的切换器。
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    @objc private func openMainWindowFromMenu() { mainWindow.show(page: .overview) }
+    @objc private func openMainWindowFromMenu() { mainWindow.show(page: .stats) }
     @objc private func openSettingsFromMenu() { mainWindow.show(page: .behavior) }
 
     /// 缺权限，或者第一次启动：打开主窗口并定位到「权限」页（替代原来单独的引导窗）。
     private func showPermissionsIfNeeded() {
         guard !PermissionCenter.allGranted || !Preferences.onboardingShown else { return }
         Preferences.onboardingShown = true
-        mainWindow.show(page: .permissions)
+        mainWindow.show(page: .privacy)
     }
 
     /// 在辅助功能权限到位后立即建立 `CGEventTap`（空闲时不轮询）。

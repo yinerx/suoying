@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import SwitcherCore
 
-/// 主窗口根视图：左侧高透玻璃侧栏 + 右侧 App 主色渐变圆角面板。
+/// 主窗口根视图：左侧 176pt 高透玻璃窄栏 + 右侧 App 主色渐变圆角面板，四周边距与中缝都是 10pt。
 struct MainView: View {
     @ObservedObject var model: MainModel
     @ObservedObject var context: MainContext
@@ -13,10 +13,9 @@ struct MainView: View {
     var body: some View {
         HStack(spacing: 0) {
             SidebarView(model: model, context: context, recorder: model.recorder)
-                .frame(width: 232)
             panel
-                .padding(.vertical, 8)
-                .padding(.trailing, 8)
+                .padding(.vertical, SidebarMetrics.inset)
+                .padding(.trailing, SidebarMetrics.inset)
         }
         .background(WindowGlass().ignoresSafeArea())
         .ignoresSafeArea()
@@ -48,17 +47,14 @@ private struct PanelContent: View {
     var body: some View {
         Group {
             switch model.page {
-            case .overview: OverviewPage(model: model, context: context)
             case .stats:
                 if let app = model.detailApp {
                     AppDetailPage(model: model, bundleID: app)
                 } else {
-                    StatsPage(model: model)
+                    StatsPage(model: model, context: context)
                 }
-            case .appearance: AppearancePage()
             case .behavior: BehaviorPage(context: context)
-            case .privacy: PrivacyPage(model: model)
-            case .permissions: PermissionsPage(context: context)
+            case .privacy: PrivacyPage(model: model, context: context)
             case .about: AboutPage(context: context, cli: context.cli)
             }
         }
@@ -81,6 +77,16 @@ struct WindowGlass: NSViewRepresentable {
 
 // MARK: - 侧栏
 
+/// 侧栏几何（极简窄栏）。左边距、侧栏到面板的中缝、面板的右边距与下边距都是 `inset`。
+/// 红绿灯按钮用系统标准位置，叠在侧栏上方：侧栏内容不往右让，只是从按钮下方开始排。
+enum SidebarMetrics {
+    static let width: CGFloat = 176
+    static let inset: CGFloat = 10
+    static let rowHeight: CGFloat = 30
+    /// 红绿灯下沿之外，Logo 行的顶部位置。
+    static let brandTop: CGFloat = 46
+}
+
 struct SidebarView: View {
     @ObservedObject var model: MainModel
     @ObservedObject var context: MainContext
@@ -89,60 +95,30 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-                .padding(.top, 44)
+            brand
+                .padding(.top, SidebarMetrics.brandTop)
                 .padding(.bottom, 14)
-            topTiles
             VStack(alignment: .leading, spacing: 2) {
-                navRow(.overview)
-                navRow(.stats)
-                Text("设置")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 14)
-                    .padding(.bottom, 4)
-                    .padding(.leading, 10)
-                ForEach(MainPage.allCases.filter(\.isSetting)) { navRow($0) }
+                ForEach(MainPage.allCases) { navRow($0) }
             }
-            .padding(.top, 14)
             Spacer(minLength: 12)
-            statusCard
+            SidebarStatusLine(model: model, context: context, recorder: recorder)
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
+        .padding(.leading, SidebarMetrics.inset)
+        .padding(.trailing, SidebarMetrics.inset)
+        .padding(.bottom, SidebarMetrics.inset + 2)
+        .frame(width: SidebarMetrics.width)
     }
 
-    private var header: some View {
-        HStack(spacing: 10) {
+    private var brand: some View {
+        HStack(spacing: 8) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
-                .frame(width: 34, height: 34)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.appName).font(.system(size: 14, weight: .semibold))
-                Text("\(AppVersion.short) · ⌘Tab 呼出")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
+                .frame(width: 26, height: 26)
+            Text(L10n.appName).font(.system(size: 14, weight: .semibold))
         }
-        .padding(.leading, 6)
-    }
-
-    @ViewBuilder
-    private var topTiles: some View {
-        let apps = Array((model.weekReport?.apps ?? []).prefix(4))
-        if !apps.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("本周最常切到")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 4)
-                HStack(spacing: 6) {
-                    ForEach(apps) { app in
-                        AppTile(app: app) { model.openDetail(app.bundleID) }
-                    }
-                }
-            }
-        }
+        .padding(.leading, 10)
+        .accessibilityElement(children: .combine)
     }
 
     private func navRow(_ page: MainPage) -> some View {
@@ -157,74 +133,75 @@ struct SidebarView: View {
                     .frame(width: 18)
                     .foregroundStyle(selected ? Color.primary : Color.secondary)
                 Text(page.title).font(.system(size: 13, weight: selected ? .semibold : .regular))
-                Spacer()
+                Spacer(minLength: 4)
                 if page == .about, updates.hasUpdate {
-                    Text("新版本")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Theme.cinnabar))
-                }
-                if page == .permissions, !PermissionCenter.allGranted {
-                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                    Circle()
+                        .fill(Theme.cinnabar)
+                        .frame(width: 7, height: 7)
+                        .accessibilityLabel("有新版本")
                 }
             }
             .padding(.horizontal, 10)
-            .frame(height: 30)
+            .frame(height: SidebarMetrics.rowHeight)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(selected ? Color.primary.opacity(0.10) : .clear)
             )
+            .overlay(alignment: .leading) {
+                if selected {
+                    Capsule().fill(Theme.cinnabar).frame(width: 3, height: 16).padding(.leading, 3)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(page == .about && updates.hasUpdate ? "有新版本 \(updates.latestVersion ?? "")" : page.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var statusCard: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(model.paused ? Color.orange : (context.hotkeysFailed ? Color.red : Color.green))
-                    .frame(width: 7, height: 7)
-                Text(model.paused ? "统计已暂停" : (context.hotkeysFailed ? "热键未生效" : "梭影运行中"))
-                    .font(.system(size: 12, weight: .semibold))
-            }
-            Text("今日已切换 \(recorder.todayCount.formatted()) 次")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.06)))
     }
 }
 
-/// 侧栏顶部的 App 方块：图标 + 本周次数，点开 App 详情。
-private struct AppTile: View {
-    let app: AppCount
-    let action: () -> Void
+/// 侧栏底部一行：「运行中 · 今日 N」。暂停、缺权限、热键未生效时换成对应提示，点它去处理。
+private struct SidebarStatusLine: View {
+    @ObservedObject var model: MainModel
+    @ObservedObject var context: MainContext
+    @ObservedObject var recorder: StatsRecorder
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(nsImage: AppTintCache.shared.icon(for: app.bundleID))
-                    .resizable()
-                    .frame(width: 26, height: 26)
-                Text(app.count.formatted())
-                    .font(.system(size: 10, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+        // 权限状态不会主动通知，隔几秒重读一次。
+        TimelineView(.periodic(from: .now, by: 5)) { _ in
+            let state = currentState
+            Button {
+                model.page = state.target
+            } label: {
+                HStack(spacing: 6) {
+                    Circle().fill(state.color).frame(width: 7, height: 7)
+                    Text("\(state.label) · 今日 \(recorder.todayCount.formatted())")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.07)))
+            .buttonStyle(.plain)
+            .help(state.help)
         }
-        .buttonStyle(.plain)
-        .help("\(app.name) · 本周 \(app.count) 次")
-        .accessibilityLabel("\(app.name)，本周 \(app.count) 次")
+    }
+
+    private var currentState: (label: String, color: Color, target: MainPage, help: String) {
+        if context.hotkeysFailed {
+            return ("热键未生效", .red, .privacy, "热键监听没有启动，点这里查看权限")
+        }
+        if !PermissionCenter.allGranted {
+            return ("需要权限", .orange, .privacy, "还缺少系统权限，点这里去授权")
+        }
+        if model.paused {
+            return ("已暂停", .orange, .privacy, "统计已暂停，点这里到「隐私」继续记录")
+        }
+        return ("运行中", .green, .stats, "梭影正在运行，统计只存在这台 Mac 上")
     }
 }
 

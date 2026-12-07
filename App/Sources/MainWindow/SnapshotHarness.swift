@@ -19,26 +19,25 @@ enum SnapshotHarness {
         let detailApp = ProcessInfo.processInfo.environment["SUOYING_SNAPSHOT_APP"]
         typealias Step = (name: String, dark: Bool, setup: () -> Void)
         let steps: [Step] = [
-            ("overview-light", false, { model.page = .overview }),
             ("stats-week-light", false, { model.page = .stats; model.periodKind = .week; if let anchor { model.anchor = anchor } }),
             ("stats-week-dark", true, { model.page = .stats; model.periodKind = .week }),
             ("stats-day-light", false, { model.periodKind = .day }),
-            ("stats-day-dark", true, { model.periodKind = .day }),
             ("stats-month-light", false, { model.periodKind = .month }),
             ("stats-month-dark", true, { model.periodKind = .month }),
             ("detail-light", false, { model.periodKind = .week; if let detailApp { model.openDetail(detailApp) } }),
             ("detail-dark", true, {}),
-            ("appearance-light", false, { model.page = .appearance }),
             ("behavior-light", false, { model.page = .behavior }),
+            ("behavior-dark", true, {}),
             ("privacy-light", false, { model.page = .privacy }),
-            ("permissions-light", false, { model.page = .permissions }),
+            ("privacy-dark", true, {}),
             ("about-light", false, { model.page = .about }),
-            ("about-dark", true, { model.page = .about }),
+            ("about-dark", true, {}),
         ]
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.borderless], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: ZStack {
             SnapshotBackdrop()
             MainView(model: model, context: context)
+            SnapshotTrafficLights()
         }.frame(width: 1180, height: 760))
         window.contentView = host
         Task { @MainActor in
@@ -57,6 +56,19 @@ enum SnapshotHarness {
         }
     }
 }
+/// 离屏渲染里没有真正的红绿灯：按系统标准位置（距窗口左 20pt、上 19pt，间距 20pt）画三个圆点，只用来检查侧栏内容有没有与按钮重叠、有没有被推开。
+private struct SnapshotTrafficLights: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0.opacity(0.85)).frame(width: 12, height: 12) }
+        }
+        .padding(.leading, 20)
+        .padding(.top, 13)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+    }
+}
+
 /// 离屏渲染时代替桌面壁纸的底色。
 private struct SnapshotBackdrop: View {
     @Environment(\.colorScheme) private var scheme

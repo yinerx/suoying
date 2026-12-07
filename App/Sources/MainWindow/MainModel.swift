@@ -3,40 +3,32 @@ import Combine
 import SwiftUI
 import SwitcherCore
 
-/// 主窗口侧栏的页面。
+/// 主窗口侧栏的四个页面（极简窄栏）。原来的七个页面并入这四项：
+/// - 统计：切换统计、App 详情（原「概览」的运行状态提示条也在这一页顶部）
+/// - 行为：切换行为、外观
+/// - 隐私：权限、数据与隐私
+/// - 关于：更新与关于、命令行工具
 enum MainPage: String, CaseIterable, Identifiable {
-    case overview, stats, appearance, behavior, privacy, permissions, about
+    case stats, behavior, privacy, about
 
     var id: String { rawValue }
 
+    /// 侧栏里的短文字。
     var title: String {
         switch self {
-        case .overview: return "概览"
-        case .stats: return "切换统计"
-        case .appearance: return "外观"
-        case .behavior: return "切换行为"
-        case .privacy: return "数据与隐私"
-        case .permissions: return "权限"
-        case .about: return "更新与关于"
+        case .stats: return "统计"
+        case .behavior: return "行为"
+        case .privacy: return "隐私"
+        case .about: return "关于"
         }
     }
 
     var symbol: String {
         switch self {
-        case .overview: return "square.grid.2x2"
         case .stats: return "chart.bar.xaxis"
-        case .appearance: return "circle.lefthalf.filled"
         case .behavior: return "arrow.left.arrow.right"
         case .privacy: return "lock"
-        case .permissions: return "checkmark.shield"
-        case .about: return "arrow.triangle.2.circlepath"
-        }
-    }
-
-    var isSetting: Bool {
-        switch self {
-        case .overview, .stats: return false
-        default: return true
+        case .about: return "info.circle"
         }
     }
 }
@@ -44,7 +36,7 @@ enum MainPage: String, CaseIterable, Identifiable {
 /// 主窗口的状态：当前页、统计周期、正在看的 App 详情、报告数据。
 @MainActor
 final class MainModel: ObservableObject {
-    @Published var page: MainPage = .overview {
+    @Published var page: MainPage = .stats {
         didSet {
             if page != .stats, detailApp != nil { detailApp = nil }
             updateTint()
@@ -151,7 +143,7 @@ final class MainModel: ObservableObject {
         }
     }
 
-    /// 概览与统计页用本周排名第一的 App 主色；App 详情用该 App 的主色；没有数据用中性色。
+    /// 统计页与其他页用本周排名第一的 App 主色；App 详情用该 App 的主色；没有数据用中性色。
     func updateTint() {
         let bundle: String?
         if page == .stats, let detailApp {

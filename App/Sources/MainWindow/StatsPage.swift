@@ -118,12 +118,21 @@ enum CSVSaver {
 /// 切换统计页。
 struct StatsPage: View {
     @ObservedObject var model: MainModel
+    @ObservedObject var context: MainContext
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 PageHeader(title: "切换统计", subtitle: subtitle) {
                     PeriodToolbar(model: model)
+                }
+                if context.hotkeysFailed {
+                    AmberBanner(symbol: "exclamationmark.triangle.fill", text: L10n.menuHotkeyFailed,
+                                actionTitle: "重新启动梭影") { PermissionCenter.relaunch() }
+                }
+                if !PermissionCenter.allGranted {
+                    AmberBanner(symbol: "lock.shield", text: "还缺少权限，⌘Tab 可能无法呼出或缩略图为空。",
+                                actionTitle: "去授权") { model.page = .privacy }
                 }
                 if model.paused {
                     AmberBanner(symbol: "pause.circle.fill", text: "统计已暂停：切换照常工作，只是不再记录次数。",

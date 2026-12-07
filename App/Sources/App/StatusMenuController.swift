@@ -202,7 +202,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     @objc private func openMainWindow() {
-        onOpenMainWindow(.overview)
+        onOpenMainWindow(.stats)
     }
 
     @objc private func openStats() {

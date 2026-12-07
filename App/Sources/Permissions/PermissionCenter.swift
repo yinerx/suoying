@@ -18,10 +18,17 @@ enum PermissionCenter {
         }
     }
 
-    static var hasAccessibility: Bool { AXIsProcessTrusted() }
+    #if DEBUG
+    /// 仅 Debug：离屏渲染页面时把权限当作已授权（SUOYING_SNAPSHOT_PERMISSIONS=granted），避免提示条混进布局检查图。
+    private static let snapshotGranted = ProcessInfo.processInfo.environment["SUOYING_SNAPSHOT_PERMISSIONS"] == "granted"
+    #else
+    private static let snapshotGranted = false
+    #endif
+
+    static var hasAccessibility: Bool { snapshotGranted || AXIsProcessTrusted() }
 
     /// 注意：用户刚在系统设置里勾选后，这里在 App 重启前可能仍返回 false（方案坑 16）。
-    static var hasScreenRecording: Bool { CGPreflightScreenCaptureAccess() }
+    static var hasScreenRecording: Bool { snapshotGranted || CGPreflightScreenCaptureAccess() }
 
     static var allGranted: Bool { hasAccessibility && hasScreenRecording }
 

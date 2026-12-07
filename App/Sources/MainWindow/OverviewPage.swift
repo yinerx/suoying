@@ -3,6 +3,7 @@ import SwiftUI
 import SwitcherCore
 
 /// 概览：今日次数、运行状态、权限健康、本周小结、更新提示。
+/// 极简窄栏只有四项导航，概览不再是独立页面：这个视图暂不接入，留作以后复用（运行状态提示条已并入统计页）。
 struct OverviewPage: View {
     @ObservedObject var model: MainModel
     @ObservedObject var context: MainContext
@@ -22,7 +23,7 @@ struct OverviewPage: View {
                 }
                 if !PermissionCenter.allGranted {
                     AmberBanner(symbol: "lock.shield", text: "还缺少权限，⌘Tab 可能无法呼出或缩略图为空。",
-                                actionTitle: "去授权") { model.page = .permissions }
+                                actionTitle: "去授权") { model.page = .privacy }
                 }
                 todayRow
                 if let week = model.weekReport {
@@ -110,7 +111,7 @@ struct OverviewPage: View {
                 VStack(alignment: .leading, spacing: 8) {
                     StatusLine(ok: PermissionCenter.hasAccessibility, text: PermissionCenter.hasAccessibility ? "辅助功能：已授权" : "辅助功能：未授权")
                     StatusLine(ok: PermissionCenter.hasScreenRecording, text: PermissionCenter.hasScreenRecording ? "屏幕录制：已授权" : "屏幕录制：未授权")
-                    Button("打开权限页") { model.page = .permissions }.controlSize(.small)
+                    Button("打开权限页") { model.page = .privacy }.controlSize(.small)
                 }
             }
             Card("更新") {

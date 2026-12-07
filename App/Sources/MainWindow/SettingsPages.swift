@@ -45,14 +45,31 @@ struct SettingRow<Control: View>: View {
 
 // MARK: - 外观
 
-struct AppearancePage: View {
+/// 小节标题：设置页里把一页分成几块。
+struct SectionTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.top, 8)
+            .padding(.leading, 2)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// 外观：并入「行为」页下半部分。
+struct AppearanceSection: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        SettingsPage(title: "外观", subtitle: "切换面板使用液态玻璃「凝露」，跟随系统浅色与深色") {
+        Group {
+            SectionTitle("外观")
             Card("切换面板预览") {
                 PanelPreview()
                     .frame(height: 190)
@@ -85,7 +102,7 @@ struct AppearancePage: View {
                 }
             }
             Card("主窗口底色") {
-                Text("右侧面板的底色取自 App 图标的主色：概览和切换统计用本周切换最多的 App，App 详情用该 App；没有数据时用中性灰。")
+                Text("右侧面板的底色取自 App 图标的主色：统计页用本周切换最多的 App，App 详情用该 App；没有数据时用中性灰。")
                     .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -139,7 +156,8 @@ struct BehaviorPage: View {
     @State private var sameApp = Preferences.sameAppHotkeyEnabled
 
     var body: some View {
-        SettingsPage(title: "切换行为", subtitle: "与菜单栏菜单里的开关是同一份设置") {
+        SettingsPage(title: "切换行为与外观", subtitle: "开关与菜单栏菜单里是同一份设置") {
+            SectionTitle("切换")
             Card("列出哪些窗口") {
                 VStack(spacing: 6) {
                     SettingRow(title: L10n.menuIncludeMinimized, detail: "已最小化到程序坞的窗口也出现在面板里，缩略图降饱和显示") {
@@ -164,6 +182,7 @@ struct BehaviorPage: View {
                     }
                 }
             }
+            AppearanceSection()
         }
         .onChange(of: includeMinimized) { _, value in Preferences.includeMinimized = value }
         .onChange(of: includeHidden) { _, value in Preferences.includeHiddenApps = value }
@@ -201,6 +220,7 @@ struct KeyCaps: View {
 
 struct PrivacyPage: View {
     @ObservedObject var model: MainModel
+    @ObservedObject var context: MainContext
     @State private var excluded = Preferences.statsExcludedBundles
     @State private var retention = Preferences.statsRetentionMonths
     @State private var clearBefore = Calendar.current.date(byAdding: .month, value: -3, to: Date()) ?? Date()
@@ -208,7 +228,9 @@ struct PrivacyPage: View {
     @State private var confirmClearBefore = false
 
     var body: some View {
-        SettingsPage(title: "数据与隐私", subtitle: "统计只存在这台 Mac 上，不联网、不上传") {
+        SettingsPage(title: "权限与数据", subtitle: "梭影需要两项系统权限；统计只存在这台 Mac 上，不联网、不上传") {
+            PermissionSection(context: context)
+            SectionTitle("统计数据")
             if model.paused {
                 AmberBanner(symbol: "pause.circle.fill", text: "统计已暂停：切换照常工作，只是不再记录次数。")
             }
@@ -356,12 +378,14 @@ struct PrivacyPage: View {
 
 // MARK: - 权限
 
-struct PermissionsPage: View {
+/// 系统权限：并入「隐私」页上半部分。
+struct PermissionSection: View {
     @ObservedObject var context: MainContext
     @StateObject private var monitor = PermissionMonitor()
 
     var body: some View {
-        SettingsPage(title: "权限", subtitle: "梭影需要两项系统权限，只在本机使用") {
+        VStack(alignment: .leading, spacing: 14) {
+            SectionTitle("系统权限")
             Card {
                 VStack(spacing: 10) {
                     permissionRow(

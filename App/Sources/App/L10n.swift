@@ -19,9 +19,11 @@ enum L10n {
     }
     /// 打开菜单时缺少权限，「权限与引导…」后附状态提示。
     static var menuPermissionsNeeded: String { tr("menu.permissionsNeeded", "权限与引导…（待授权）") }
-    static var menuPanelStyle: String { tr("menu.panelStyle", "面板风格") }
-    static var menuPanelStyleGlass: String { tr("menu.panelStyle.glass", "液态玻璃") }
-    static var menuPanelStylePaper: String { tr("menu.panelStyle.paper", "宣纸") }
+    static var menuOpenMainWindow: String { tr("menu.openMainWindow", "打开梭影…") }
+    static func menuTodayCount(_ count: Int) -> String {
+        String(format: tr("menu.todayCount", "今日切换 %@ 次"), count.formatted())
+    }
+    static var menuPauseStats: String { tr("menu.pauseStats", "暂停统计") }
     static var menuCheckForUpdates: String { tr("menu.checkForUpdates", "检查更新…") }
     static var menuAutoCheckUpdates: String { tr("menu.autoCheckUpdates", "自动检查更新") }
     static var menuQuit: String { tr("menu.quit", "退出梭影") }

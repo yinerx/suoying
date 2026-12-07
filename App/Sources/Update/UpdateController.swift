@@ -73,6 +73,8 @@ final class UpdateController {
         guard case .success(let outcome) = await checker.check(installedVersionCode: installed) else { return nil }
         Preferences.lastUpdateCheck = Date()
         guard case .updateAvailable(let manifest) = outcome else { return nil }
+        UpdateBadge.shared.hasUpdate = true
+        UpdateBadge.shared.latestVersion = manifest.versionName
         return manifest
     }
 
@@ -115,6 +117,8 @@ final class UpdateController {
 
     /// 展示版本名与更新说明。弹过就记下这个版本，自动检查不再为它弹窗（手动检查照常显示）。
     private func presentOffer(_ manifest: UpdateManifest) {
+        UpdateBadge.shared.hasUpdate = true
+        UpdateBadge.shared.latestVersion = manifest.versionName
         Preferences.dismissedUpdateVersionCode = max(Preferences.dismissedUpdateVersionCode ?? 0, manifest.versionCode)
         let alert = NSAlert()
         alert.messageText = L10n.updateAvailableTitle(manifest.versionName)

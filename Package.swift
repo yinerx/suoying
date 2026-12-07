@@ -10,7 +10,11 @@ let package = Package(
         .library(name: "SwitcherCore", targets: ["SwitcherCore"])
     ],
     targets: [
-        .target(name: "SwitcherCore", path: "Sources/SwitcherCore"),
+        .target(
+            name: "SwitcherCore",
+            path: "Sources/SwitcherCore",
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        ),
         .testTarget(
             name: "SwitcherCoreTests",
             dependencies: ["SwitcherCore"],

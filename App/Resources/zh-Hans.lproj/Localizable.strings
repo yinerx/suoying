@@ -6,9 +6,9 @@
 "menu.sameAppHotkey" = "启用 ⌘` 切换同一应用的窗口";
 "menu.summary" = "梭影 %@ · ⌘Tab 呼出";
 "menu.permissionsNeeded" = "权限与引导…（待授权）";
-"menu.panelStyle" = "面板风格";
-"menu.panelStyle.glass" = "液态玻璃";
-"menu.panelStyle.paper" = "宣纸";
+"menu.openMainWindow" = "打开梭影…";
+"menu.todayCount" = "今日切换 %@ 次";
+"menu.pauseStats" = "暂停统计";
 "menu.checkForUpdates" = "检查更新…";
 "menu.autoCheckUpdates" = "自动检查更新";
 "menu.quit" = "退出梭影";

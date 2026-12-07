@@ -21,12 +21,35 @@ targets:
     platform: macOS
     sources:
       - Sources/SwitcherCore
+    dependencies:
+      - sdk: libsqlite3.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.yinerx.suoying.SwitcherCore
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
         CODE_SIGN_STYLE: Automatic
+
+  # 命令行工具 suoying：只读查询切换统计。直接编进 SwitcherCore 的源码（不链接框架），
+  # 这样 ~/.local/bin 里的符号链接调用时不依赖 rpath。签名身份与 App 相同（构建时同一个 CODE_SIGN_IDENTITY）。
+  SuoyingCLI:
+    type: tool
+    platform: macOS
+    sources:
+      - Tools/suoying
+      - Sources/SwitcherCore
+    dependencies:
+      - sdk: libsqlite3.tbd
+    settings:
+      base:
+        PRODUCT_NAME: suoying
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.yinerx.suoying.cli
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+        ENABLE_HARDENED_RUNTIME: NO
+      configs:
+        Release:
+          ENABLE_HARDENED_RUNTIME: YES
 
   SwitcherCoreTests:
     type: bundle.unit-test
@@ -49,6 +72,13 @@ targets:
     dependencies:
       - target: SwitcherCore
         embed: true
+      # 命令行工具随 App 分发在 Contents/Helpers/suoying，复制时用 App 的签名身份重签。
+      - target: SuoyingCLI
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
       - sdk: ScreenCaptureKit.framework
       - sdk: Security.framework
     settings:
@@ -78,6 +108,7 @@ schemes:
     build:
       targets:
         Suoying: all
+        SuoyingCLI: all
         SwitcherCoreTests: [test]
     run:
       config: Debug

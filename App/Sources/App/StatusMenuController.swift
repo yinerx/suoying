@@ -1,9 +1,9 @@
 import AppKit
 import SwitcherCore
 
-/// 菜单栏图标与菜单。MVP 的全部设置都在这里，不做单独的设置窗口。
+/// 菜单栏图标与菜单。完整设置与切换统计在主窗口里，菜单保留常用开关，与主窗口读写同一份 `Preferences`。
 ///
-/// 分四组：顶部状态（版本 + 呼出方式，热键失败时附告警）/ 行为与风格 / 权限与更新 / 退出。
+/// 分五组：打开梭影 + 今日切换次数 / 顶部状态（版本 + 呼出方式，热键失败时附告警）/ 行为与统计 / 权限与更新 / 退出。
 /// 每次打开菜单前（`menuWillOpen`）检查权限，缺权限时「权限与引导…」后附「（待授权）」。
 @MainActor
 final class StatusMenuController: NSObject, NSMenuDelegate {
@@ -15,22 +15,31 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let onSameAppHotkeyChanged: (Bool) -> Void
     private let onCheckForUpdates: () -> Void
     private let onMenuWillOpen: () -> Void
+    private let onOpenMainWindow: (MainPage) -> Void
+    private let todayCount: () -> Int
     private var hotkeysFailed: Bool
     private var hotkeyFailedItem: NSMenuItem?
     private var permissionsItem: NSMenuItem?
+    private var todayItem: NSMenuItem?
+    private var pauseItem: NSMenuItem?
+    private var toggleItems: [(NSMenuItem, () -> Bool)] = []
 
     init(
         hotkeysFailed: Bool = false,
         onShowPermissions: @escaping () -> Void,
         onSameAppHotkeyChanged: @escaping (Bool) -> Void,
         onCheckForUpdates: @escaping () -> Void,
-        onMenuWillOpen: @escaping () -> Void = {}
+        onMenuWillOpen: @escaping () -> Void = {},
+        onOpenMainWindow: @escaping (MainPage) -> Void,
+        todayCount: @escaping () -> Int
     ) {
         self.hotkeysFailed = hotkeysFailed
         self.onShowPermissions = onShowPermissions
         self.onSameAppHotkeyChanged = onSameAppHotkeyChanged
         self.onCheckForUpdates = onCheckForUpdates
         self.onMenuWillOpen = onMenuWillOpen
+        self.onOpenMainWindow = onOpenMainWindow
+        self.todayCount = todayCount
         super.init()
         configureButton()
         rebuildMenu()
@@ -48,6 +57,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         onMenuWillOpen()
         permissionsItem?.title = PermissionCenter.allGranted ? L10n.menuPermissions : L10n.menuPermissionsNeeded
         hotkeyFailedItem?.isHidden = !hotkeysFailed
+        todayItem?.title = L10n.menuTodayCount(todayCount())
+        pauseItem?.state = Preferences.statsPaused ? .on : .off
+        // 主窗口也能改这些开关：每次打开菜单按偏好重新打勾。
+        for (menuItem, isOn) in toggleItems { menuItem.state = isOn() ? .on : .off }
     }
 
     // MARK: 图标
@@ -85,6 +98,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     private func makeMenu(hotkeysFailed: Bool) -> NSMenu {
         let menu = NSMenu()
+        toggleItems = []
+        addWindowSection(to: menu)
+        menu.addItem(.separator())
         addStatusSection(to: menu, hotkeysFailed: hotkeysFailed)
         menu.addItem(.separator())
         addBehaviorSection(to: menu)
@@ -93,6 +109,16 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: L10n.menuQuit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         return menu
+    }
+
+    /// 「打开梭影…」（⌘,）与一行「今日切换 N 次」，点后者直接打开切换统计。
+    private func addWindowSection(to menu: NSMenu) {
+        let open = action(L10n.menuOpenMainWindow, #selector(openMainWindow))
+        open.keyEquivalent = ","
+        menu.addItem(open)
+        let today = action(L10n.menuTodayCount(0), #selector(openStats))
+        todayItem = today
+        menu.addItem(today)
     }
 
     /// 顶部状态：「梭影 0.0.5 · ⌘Tab 呼出」，热键监听失败时下方仍显示告警。
@@ -104,12 +130,14 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(failedItem)
     }
 
-    /// 行为与风格：列哪些窗口、同应用热键、面板风格。
+    /// 行为与统计：列哪些窗口、同应用热键、暂停统计。
     private func addBehaviorSection(to menu: NSMenu) {
-        menu.addItem(toggle(L10n.menuIncludeMinimized, #selector(toggleMinimized(_:)), Preferences.includeMinimized))
-        menu.addItem(toggle(L10n.menuIncludeHidden, #selector(toggleHidden(_:)), Preferences.includeHiddenApps))
-        menu.addItem(toggle(L10n.menuSameAppHotkey, #selector(toggleSameApp(_:)), Preferences.sameAppHotkeyEnabled))
-        menu.addItem(panelStyleItem())
+        menu.addItem(tracked(L10n.menuIncludeMinimized, #selector(toggleMinimized(_:))) { Preferences.includeMinimized })
+        menu.addItem(tracked(L10n.menuIncludeHidden, #selector(toggleHidden(_:))) { Preferences.includeHiddenApps })
+        menu.addItem(tracked(L10n.menuSameAppHotkey, #selector(toggleSameApp(_:))) { Preferences.sameAppHotkeyEnabled })
+        let pause = toggle(L10n.menuPauseStats, #selector(togglePause(_:)), Preferences.statsPaused)
+        pauseItem = pause
+        menu.addItem(pause)
     }
 
     /// 权限与更新。
@@ -118,9 +146,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         permissionsItem = permissions
         menu.addItem(permissions)
         menu.addItem(action(L10n.menuCheckForUpdates, #selector(checkForUpdates)))
-        menu.addItem(toggle(
-            L10n.menuAutoCheckUpdates, #selector(toggleAutoCheckUpdates(_:)), Preferences.automaticallyCheckForUpdates
-        ))
+        menu.addItem(tracked(L10n.menuAutoCheckUpdates, #selector(toggleAutoCheckUpdates(_:))) {
+            Preferences.automaticallyCheckForUpdates
+        })
     }
 
     private static var versionString: String {
@@ -133,21 +161,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         return menuItem
     }
 
-    /// 「面板风格」子菜单：液态玻璃 / 宣纸二选一，下次呼出面板时生效。
-    private func panelStyleItem() -> NSMenuItem {
-        let submenu = NSMenu()
-        let choices: [(PanelStyle, String)] = [
-            (.liquidGlass, L10n.menuPanelStyleGlass),
-            (.paper, L10n.menuPanelStylePaper)
-        ]
-        for (style, title) in choices {
-            let menuItem = toggle(title, #selector(choosePanelStyle(_:)), Preferences.panelStyle == style)
-            menuItem.representedObject = style.rawValue
-            submenu.addItem(menuItem)
-        }
-        let parent = NSMenuItem(title: L10n.menuPanelStyle, action: nil, keyEquivalent: "")
-        parent.submenu = submenu
-        return parent
+    /// 跟着偏好打勾的开关：菜单每次打开时刷新一次状态。
+    private func tracked(_ title: String, _ selector: Selector, isOn: @escaping () -> Bool) -> NSMenuItem {
+        let menuItem = toggle(title, selector, isOn())
+        toggleItems.append((menuItem, isOn))
+        return menuItem
     }
 
     private func toggle(_ title: String, _ selector: Selector, _ isOn: Bool) -> NSMenuItem {
@@ -178,11 +196,17 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         onSameAppHotkeyChanged(Preferences.sameAppHotkeyEnabled)
     }
 
-    @objc private func choosePanelStyle(_ sender: NSMenuItem) {
-        Preferences.panelStyle = PanelStyle(storedValue: sender.representedObject as? String)
-        for sibling in sender.menu?.items ?? [] {
-            sibling.state = (sibling.representedObject as? String) == Preferences.panelStyle.rawValue ? .on : .off
-        }
+    @objc private func togglePause(_ sender: NSMenuItem) {
+        Preferences.statsPaused.toggle()
+        sender.state = Preferences.statsPaused ? .on : .off
+    }
+
+    @objc private func openMainWindow() {
+        onOpenMainWindow(.overview)
+    }
+
+    @objc private func openStats() {
+        onOpenMainWindow(.stats)
     }
 
     @objc private func showPermissions() {

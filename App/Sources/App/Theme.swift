@@ -7,7 +7,7 @@ import SwitcherCore
 /// 文字靠托盘内一块边缘羽化的「凝实芯」托住，浅色为素绢暖白，深色为中性松烟墨。
 enum Theme {
     static let cinnabar = Color(red: 0.80, green: 0.25, blue: 0.18)
-    /// 深色玻璃 / 墨面上的亮朱砂：宣纸选中描边。
+    /// 深色玻璃 / 墨面上的亮朱砂：空状态竖线等强调。
     static let cinnabarHighlight = Color(red: 0.93, green: 0.40, blue: 0.31)
     static let jade = Color(red: 0.24, green: 0.55, blue: 0.45)
     /// 权限「待授权」的柔和琥珀：与品牌朱砂区分开，不制造告警感。
@@ -50,20 +50,16 @@ enum Theme {
     static let coreFeather: CGFloat = 14
 }
 
-/// 切换面板的一套墨色：由「浅色 / 深色」与「增强对比度」决定，玻璃与宣纸共用同一套字色，
-/// 只有托盘、缩略图投影等少数项区分两种面板风格。视图里只读这里，不散落颜色判断。
+/// 切换面板（液态玻璃「凝露」）的一套墨色：由「浅色 / 深色」与「增强对比度」决定。
+/// 视图里只读这里，不散落颜色判断。
 struct InkPalette {
-    let surface: PanelSurface
     let isDark: Bool
     let increasedContrast: Bool
 
-    init(surface: PanelSurface, colorScheme: ColorScheme, increasedContrast: Bool) {
-        self.surface = surface
+    init(colorScheme: ColorScheme, increasedContrast: Bool) {
         self.isDark = colorScheme == .dark
         self.increasedContrast = increasedContrast
     }
-
-    private var isGlass: Bool { surface == .glass }
 
     // MARK: 文字
 
@@ -109,17 +105,12 @@ struct InkPalette {
     var thumbWell: Color { isDark ? Color.white.opacity(0.07) : Color.black.opacity(0.05) }
 
     var thumbHairline: Color {
-        guard isGlass else { return increasedContrast ? Theme.strongHairline : Theme.hairline }
         if isDark { return .white.opacity(increasedContrast ? 0.60 : 0.16) }
         return .black.opacity(increasedContrast ? 0.40 : 0.10)
     }
 
-    /// 宣纸选中缩略图的朱砂投影；玻璃风格的选中项由光晕标出，缩略图沿用未选中投影。
-    var selectedThumbShadow: Color { Theme.cinnabar.opacity(0.20) }
-
-    /// 未选中缩略图投影：宣纸为极轻的纸面贴边投影，玻璃按明暗取不同深度。
-    var unselectedThumbShadow: ThumbShadow {
-        guard isGlass else { return ThumbShadow(color: .black.opacity(0.08), radius: 4, y: 1.5) }
+    /// 缩略图投影：按明暗取不同深度。选中项由玻璃光晕标出，缩略图投影不随选中变化。
+    var thumbShadow: ThumbShadow {
         return ThumbShadow(color: .black.opacity(isDark ? 0.28 : 0.12), radius: 6, y: 3)
     }
 

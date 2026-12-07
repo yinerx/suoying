@@ -50,7 +50,7 @@ extension PanelMotion {
         self == .fluid ? .easeInOut(duration: 0.18) : .easeOut(duration: 0.12)
     }
 
-    /// 选中项变化：玻璃光晕流动、宣纸卡片抬起；减少动态效果时即时切换。
+    /// 选中项变化：玻璃光晕流动；减少动态效果时即时切换。
     var selectionAnimation: Animation? {
         self == .fluid ? .spring(response: 0.32, dampingFraction: 0.78) : nil
     }

@@ -29,8 +29,17 @@ final class SwitcherController {
     /// 已有辅助功能权限、但 `CGEventTap` 仍未能建立时为 true（通常需要重启梭影）。
     private(set) var hotkeysFailed = false
 
-    init(store: WindowStore) {
+    // 切换统计：会话开始时记下来源 App、最前窗口与触发方式，提交时交给记录器。
+    private let recorder: StatsRecorder?
+    private var sessionSource: AppRef?
+    private var sessionFrontPID: pid_t?
+    private var sessionFrontWindow: WindowIdentity?
+    private var sessionTrigger = SwitchTrigger.commandTab
+    private var pendingConfirm = SwitchConfirm.releaseModifier
+
+    init(store: WindowStore, recorder: StatsRecorder? = nil) {
         self.store = store
+        self.recorder = recorder
         self.focus = FocusService(thread: store.axThread)
         hotkeys.onAction = { [weak self] action, generation in
             self?.handleHotkeyAction(action, generation: generation)
@@ -89,6 +98,7 @@ final class SwitcherController {
             // 会话编号从 1 起单调递增，已结束会话的残留 trigger 不能重新开会话。
             guard generation > activeGeneration else { return }
             activeGeneration = generation
+            sessionTrigger = scope == .frontApp ? .commandBacktick : (direction == .backward ? .commandShiftTab : .commandTab)
             beginSession(scope: scope)
         } else if generation != activeGeneration {
             return
@@ -103,8 +113,18 @@ final class SwitcherController {
         if state.phase == .visible, Self.isKeyboardNavigation(event) {
             hoverGate.reset(at: Self.pointerLocation())
         }
+        pendingConfirm = Self.confirmKind(of: event)
         let effects = SwitcherStateMachine.reduce(&state, event)
         effects.forEach(perform)
+    }
+
+    /// 一次提交是怎么确认的：点击记鼠标，回车记回车，其余（松开 ⌘、快速点按）记松开。
+    private static func confirmKind(of event: SwitcherEvent) -> SwitchConfirm {
+        switch event {
+        case .click: return .mouseClick
+        case .confirm: return .enterKey
+        default: return .releaseModifier
+        }
     }
 
     private static func isKeyboardNavigation(_ event: SwitcherEvent) -> Bool {
@@ -148,6 +168,12 @@ final class SwitcherController {
     // MARK: - 会话
 
     private func beginSession(scope: SwitcherScope) {
+        let front = NSWorkspace.shared.frontmostApplication
+        sessionFrontPID = front?.processIdentifier
+        sessionSource = front.map {
+            AppRef(bundleID: $0.bundleIdentifier ?? "pid.\($0.localizedName ?? "unknown")", name: $0.localizedName ?? "")
+        }
+        sessionFrontWindow = nil
         let options = filterOptions(scope: scope)
         let visible = SwitcherPanel.screenUnderMouse().visibleFrame
         requestedThumbnails = []
@@ -200,6 +226,18 @@ final class SwitcherController {
             focus.activate(pid: chosen.pid)
         }
         store.noteFocused(chosen.identity)
+        recordSwitch(to: chosen)
+    }
+
+    /// 交给统计记录器。选中的就是会话开始时最前的那扇窗口时不计（切了等于没切）。
+    private func recordSwitch(to chosen: WindowCandidate) {
+        guard let recorder else { return }
+        let target = AppRef(bundleID: chosen.app.bundleID ?? "pid.\(chosen.app.name)", name: chosen.app.name)
+        let record = SwitchRecord(
+            date: Date(), target: target, source: sessionSource,
+            trigger: sessionTrigger, confirm: pendingConfirm
+        )
+        recorder.record(record, chosenIsFrontWindow: chosen.identity == sessionFrontWindow)
     }
 
     private func filterOptions(scope: SwitcherScope) -> FilterOptions {
@@ -217,6 +255,10 @@ final class SwitcherController {
 
     private func apply(_ list: [WindowCandidate]) {
         candidates = list
+        // 列表按最近使用排序：前台应用排最前的那扇窗口就是当前最前窗口。
+        if sessionFrontWindow == nil, let pid = sessionFrontPID {
+            sessionFrontWindow = list.first { $0.pid == pid }?.identity
+        }
         model.setItems(list)
         loadThumbnails(for: list)
     }

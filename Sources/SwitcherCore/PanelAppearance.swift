@@ -1,29 +1,6 @@
-/// 切换面板的外观决策：用户偏好的面板风格 + 系统无障碍设置 → 实际渲染方式。
+/// 切换面板的外观决策：系统无障碍设置 → 实际渲染方式。
+/// 面板只有液态玻璃「凝露」一种风格（宣纸风格已移除，旧偏好里存的 `panelStyle` 不再读取）。
 /// 只做决定，不碰 SwiftUI / AppKit；具体颜色、玻璃、动画在 App 侧。
-public enum PanelStyle: String, CaseIterable, Sendable {
-    /// macOS 26 起的 Liquid Glass：一整块随系统外观自适应的玻璃托盘。
-    case liquidGlass
-    /// 「宣纸」：不透明纸色整块底子。
-    case paper
-
-    /// 默认用液态玻璃：最低系统就是 macOS 26，与系统界面一致；宣纸在菜单里一键切回。
-    public static let defaultStyle: PanelStyle = .liquidGlass
-
-    /// 从 UserDefaults 里存的字符串还原；缺失或认不出的值回到默认。
-    public init(storedValue: String?) {
-        self = storedValue.flatMap(PanelStyle.init(rawValue:)) ?? Self.defaultStyle
-    }
-}
-
-/// 面板底子的实际画法。
-public enum PanelSurface: Equatable, Sendable {
-    /// 「凝露」液态玻璃：一整块清透折光边 + 凝实磨砂芯的玻璃托盘，
-    /// 选中卡片外包一圈随选中项流动的玻璃光晕；聚焦栏、提示条与缩略图都是内容层。
-    /// 「减少透明度」时仍是玻璃，由系统把玻璃变得更磨砂。
-    case glass
-    /// 不透明纸色整块底子，不用任何材质模糊。
-    case paper
-}
 
 /// 动效强度。系统开启「减少动态效果」时为 `.reduced`。
 public enum PanelMotion: Equatable, Sendable {
@@ -34,9 +11,6 @@ public enum PanelMotion: Equatable, Sendable {
 }
 
 public struct PanelAppearance: Equatable, Sendable {
-    public let surface: PanelSurface
-    /// 选中卡片外包一圈玻璃光晕（类似系统 ⌘Tab）：缩略图不再抬起放大，也不画朱砂描边。
-    public let selectionHalo: Bool
     /// 系统开启「增强对比度」：描边与次级文字加深。
     public let increasedContrast: Bool
     /// 「减少透明度」或「增强对比度」：未选中卡片保持不透明、角标衬底改为实色。
@@ -52,14 +26,12 @@ public struct PanelAppearance: Equatable, Sendable {
     public let selectedScale: Double
     /// 选中卡片缩略图向上抬起的距离（pt）。
     public let selectedLift: Double
-    /// 选中缩略图的描边宽度（pt）：宣纸为朱砂描边；玻璃光晕时缩略图只用发丝描边。
+    /// 选中缩略图的描边宽度（pt）。选中项由玻璃光晕标出，缩略图只用发丝描边。
     public let selectedStrokeWidth: Double
     /// 未选中缩略图的发丝描边宽度（pt）。
     public let unselectedStrokeWidth: Double
 
     public init(
-        surface: PanelSurface,
-        selectionHalo: Bool,
         increasedContrast: Bool,
         prefersSolidFills: Bool,
         motion: PanelMotion,
@@ -71,8 +43,6 @@ public struct PanelAppearance: Equatable, Sendable {
         selectedStrokeWidth: Double,
         unselectedStrokeWidth: Double
     ) {
-        self.surface = surface
-        self.selectionHalo = selectionHalo
         self.increasedContrast = increasedContrast
         self.prefersSolidFills = prefersSolidFills
         self.motion = motion
@@ -92,32 +62,26 @@ public struct PanelAppearance: Equatable, Sendable {
     /// 已收起（最小化）窗口缩略图的饱和度。
     public static let minimizedSaturation = 0.28
     public static let shrunkScale = 0.97
-    public static let raisedScale = 1.02
-    public static let liftDistance = 5.0
     public static let selectedStroke = 2.0
     public static let boldSelectedStroke = 2.4
     public static let hairlineStroke = 1.0
     public static let boldHairlineStroke = 1.5
 
+    /// 选中卡片外包一圈玻璃光晕（类似系统 ⌘Tab），缩略图不抬起、不放大。
     public static func resolve(
-        style: PanelStyle, reduceTransparency: Bool, increaseContrast: Bool, reduceMotion: Bool
+        reduceTransparency: Bool, increaseContrast: Bool, reduceMotion: Bool
     ) -> PanelAppearance {
         let fluid = !reduceMotion
         let keepsOpaque = reduceTransparency || increaseContrast
-        let surface = surface(for: style)
-        let halo = surface == .glass
-        let raises = fluid && !halo
         return PanelAppearance(
-            surface: surface,
-            selectionHalo: halo,
             increasedContrast: increaseContrast,
             prefersSolidFills: keepsOpaque,
             motion: fluid ? .fluid : .reduced,
             unselectedOpacity: keepsOpaque ? 1 : fadedOpacity,
             unselectedSaturation: keepsOpaque ? mutedSaturation : 1,
             unselectedScale: fluid ? shrunkScale : 1,
-            selectedScale: raises ? raisedScale : 1,
-            selectedLift: raises ? liftDistance : 0,
+            selectedScale: 1,
+            selectedLift: 0,
             selectedStrokeWidth: keepsOpaque ? boldSelectedStroke : selectedStroke,
             unselectedStrokeWidth: keepsOpaque ? boldHairlineStroke : hairlineStroke
         )
@@ -128,12 +92,5 @@ public struct PanelAppearance: Equatable, Sendable {
     public func thumbnailSaturation(isSelected: Bool, isMinimized: Bool) -> Double {
         let base = isMinimized ? Self.minimizedSaturation : 1
         return isSelected ? base : min(base, unselectedSaturation)
-    }
-
-    private static func surface(for style: PanelStyle) -> PanelSurface {
-        switch style {
-        case .liquidGlass: return .glass
-        case .paper: return .paper
-        }
     }
 }

@@ -72,7 +72,7 @@ public struct StatsPeriod: Equatable, Sendable {
     }
 
     /// 当前周期没过完时，上一周期只取「同期」：和本期已过去的时长一样长。
-    /// 天视图按小时截断，周/月按天截断（含今天）。返回 nil 表示取上一周期全部。
+    /// 截到上一周期里对应那一天的当前小时（含）。返回 nil 表示取上一周期全部。
     public func comparableCutoff(now: Date) -> (dayKey: Int, hour: Int)? {
         guard contains(now) else { return nil }
         let prev = previous
@@ -84,7 +84,7 @@ public struct StatsPeriod: Equatable, Sendable {
             let elapsed = elapsedDays(now: now)
             let prevDays = prev.days
             guard elapsed - 1 < prevDays.count else { return nil }
-            return (DayKey.make(prevDays[elapsed - 1], calendar: calendar), 23)
+            return (DayKey.make(prevDays[elapsed - 1], calendar: calendar), calendar.component(.hour, from: now))
         }
     }
 

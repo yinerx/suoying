@@ -221,6 +221,7 @@ struct PrivacyPage: View {
                     Divider()
                     Text("记录：目标 App 与来源 App 的 bundle id 和名称、精确到小时的时间、触发与确认方式。不记录：窗口标题、网址、窗口内容。")
                         .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     HStack {
                         Text(model.recorder.databaseURL.path(percentEncoded: false))
                             .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)

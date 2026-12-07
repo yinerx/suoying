@@ -424,9 +424,10 @@ struct StackedBarChart: View {
             }
             .chartXScale(domain: report.buckets.map { label($0.index) })
             .chartXAxis {
-                AxisMarks(values: xTicks.map(label)) { value in
+                // 分类坐标不能只给部分刻度，所以全部给出，只给需要的刻度写字。
+                AxisMarks(values: report.buckets.map { label($0.index) }) { value in
                     AxisValueLabel {
-                        if let text = value.as(String.self) {
+                        if let text = value.as(String.self), shownTicks.contains(text) {
                             Text(text)
                                 .font(.system(size: 10, weight: text == busiest.map(label) ? .bold : .regular))
                         }
@@ -467,6 +468,8 @@ struct StackedBarChart: View {
         guard let value: String = proxy.value(atX: x) else { return nil }
         return report.buckets.firstIndex { label($0.index) == value }
     }
+
+    private var shownTicks: Set<String> { Set(xTicks.map(label)) }
 
     private var xTicks: [Int] {
         switch report.period.kind {
@@ -584,9 +587,9 @@ struct SimpleBarChart: View {
         }
         .chartXScale(domain: labels)
         .chartXAxis {
-            AxisMarks(values: stride(from: 0, to: values.count, by: tickEvery).map { labels[$0] }) { value in
+            AxisMarks(values: labels) { value in
                 AxisValueLabel {
-                    if let text = value.as(String.self) {
+                    if let text = value.as(String.self), let index = labels.firstIndex(of: text), index % tickEvery == 0 {
                         Text(text).font(.system(size: 10, weight: text == peak.map { labels[$0] } ? .bold : .regular))
                     }
                 }

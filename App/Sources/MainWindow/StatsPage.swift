@@ -43,8 +43,10 @@ struct PeriodToolbar: View {
                     model.setPaused(!model.paused)
                 } label: {
                     Label(model.paused ? "继续记录" : "暂停记录", systemImage: model.paused ? "play.fill" : "pause.fill")
+                        .fixedSize()
                 }
                 .controlSize(.small)
+                .fixedSize()
             }
             ExportMenu(model: model, appFilter: exportApp)
             Button { model.page = .about } label: { Text(">_").font(.system(size: 11, design: .monospaced)).fixedSize() }

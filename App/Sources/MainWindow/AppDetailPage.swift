@@ -90,7 +90,7 @@ private struct DetailBody: View {
                     .frame(height: 170)
                 }
                 Card("一天中的时段分布", trailing: "\(Formatters.relativePeriodName(report.period))合计") {
-                    SimpleBarChart(values: report.hours, labels: (0..<24).map { "\($0) 时" }, color: color, tickEvery: 3)
+                    SimpleBarChart(values: report.hours, labels: (0..<24).map { "\($0)" }, color: color, tickEvery: 3)
                         .frame(height: 170)
                 }
             }
@@ -125,7 +125,7 @@ private struct DetailBody: View {
     private func bucketLabel(_ bucket: StatsBucket) -> String {
         let calendar = report.period.calendar
         switch report.period.kind {
-        case .day: return "\(bucket.index) 时"
+        case .day: return "\(bucket.index)"
         case .week: return Formatters.weekday(bucket.start, calendar: calendar)
         case .month: return "\(calendar.component(.day, from: bucket.start))"
         }

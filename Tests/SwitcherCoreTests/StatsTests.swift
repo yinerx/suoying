@@ -40,7 +40,7 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(week.elapsedDays(now: now), 3)
         let cutoff = week.comparableCutoff(now: now)
         XCTAssertEqual(cutoff?.dayKey, 20261202)
-        XCTAssertEqual(cutoff?.hour, 23)
+        XCTAssertEqual(cutoff?.hour, 15, "同期截到上周三的同一小时")
         XCTAssertNil(week.previous.comparableCutoff(now: now), "过去的周期整段对比")
         XCTAssertEqual(week.previous.elapsedDays(now: now), 7)
         let day = StatsPeriod(kind: .day, containing: now, calendar: calendar)

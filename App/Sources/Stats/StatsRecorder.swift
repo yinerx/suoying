@@ -1,0 +1,218 @@
+import AppKit
+import SwitcherCore
+
+/// 切换统计的记录与查询入口（App 侧唯一持有可写数据库的地方）。
+///
+/// - 记录：`SwitcherController.commit` 调 `record`，先进内存计数器，每 30 秒、系统休眠前、退出前批量落盘。
+/// - 查询：先把内存里的增量落盘，再在同一个串行队列上读，界面与命令行看到的数字一致。
+/// - 暂停、排除名单、保留时长都读 `Preferences`。
+@MainActor
+final class StatsRecorder: ObservableObject {
+    static let didFlush = Notification.Name("SuoyingStatsDidFlush")
+    static let flushInterval: TimeInterval = 30
+
+    /// 今天已切换的次数（含未落盘的部分），菜单栏与概览页用。
+    @Published private(set) var todayCount = 0
+    /// 数据库打不开时的错误说明（主窗口「数据与隐私」页显示）。
+    @Published private(set) var storeError: String?
+
+    let calendar = StatsPeriod.standardCalendar()
+    private let queue = DispatchQueue(label: "io.github.yinerx.suoying.stats", qos: .utility)
+    private let store: StatsStore?
+    private var batch = StatsBatch()
+    private var timer: Timer?
+    private var observers: [NSObjectProtocol] = []
+    private var todayKey = 0
+    private var lastPaused: Bool
+
+    init(url: URL = StatsStore.defaultURL) {
+        do {
+            store = try StatsStore(url: url, mode: .readWrite)
+        } catch {
+            store = nil
+            storeError = String(describing: error)
+            NSLog("Suoying stats: \(error)")
+        }
+        lastPaused = Preferences.statsPaused
+        syncPauseState()
+        applyRetention()
+        refreshTodayCount()
+        startTimers()
+    }
+
+    var databaseURL: URL { store?.url ?? StatsStore.defaultURL }
+    var isAvailable: Bool { store != nil }
+
+    // MARK: 记录
+
+    func record(_ record: SwitchRecord, chosenIsFrontWindow: Bool) {
+        let counts = SwitchCountingPolicy.shouldCount(
+            record, chosenIsFrontWindow: chosenIsFrontWindow,
+            paused: Preferences.statsPaused, excluded: Set(Preferences.statsExcludedBundles)
+        )
+        guard counts, store != nil else { return }
+        batch.add(record, calendar: calendar)
+        let key = DayKey.make(record.date, calendar: calendar)
+        if key != todayKey {
+            todayKey = key
+            todayCount = 0
+        }
+        todayCount += 1
+    }
+
+    /// 把内存里的增量落盘。`completion` 在主线程回调。
+    func flush(completion: (() -> Void)? = nil) {
+        guard let store, !batch.isEmpty else {
+            completion?()
+            return
+        }
+        let pending = batch
+        batch = StatsBatch()
+        queue.async {
+            do {
+                try store.apply(pending)
+            } catch {
+                NSLog("Suoying stats flush failed: \(error)")
+            }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: Self.didFlush, object: nil)
+                completion?()
+            }
+        }
+    }
+
+    /// 退出前同步落盘。
+    func flushSynchronously() {
+        guard let store, !batch.isEmpty else { return }
+        let pending = batch
+        batch = StatsBatch()
+        queue.sync {
+            try? store.apply(pending)
+        }
+    }
+
+    // MARK: 查询
+
+    /// 在串行队列上执行只读工作（先落盘）。数据库不可用时返回 nil。
+    func read<T>(_ work: @escaping (StatsStore) throws -> T) async -> T? {
+        await withCheckedContinuation { continuation in
+            flush { [queue, store] in
+                guard let store else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                queue.async {
+                    let value = try? work(store)
+                    continuation.resume(returning: value)
+                }
+            }
+        }
+    }
+
+    func report(period: StatsPeriod, appFilter: String? = nil) async -> StatsReport? {
+        let now = Date()
+        return await read { try StatsQuery.report(store: $0, period: period, now: now, appFilter: appFilter) }
+    }
+
+    func detailCSV(period: StatsPeriod, appFilter: String? = nil) async -> String? {
+        let calendar = calendar
+        return await read { store in
+            var rows = try store.hourlyRows(fromDay: period.firstDayKey, toDay: period.lastDayKey)
+            if let appFilter { rows = rows.filter { $0.bundleID == appFilter } }
+            let names = try store.appMeta().mapValues(\.name)
+            return StatsExport.detailCSV(rows: rows, names: names, calendar: calendar)
+        }
+    }
+
+    func pauseRanges() async -> [StatsStore.PauseRange] {
+        await read { try $0.pauseRanges() } ?? []
+    }
+
+    func recordedRange() async -> (first: Int, last: Int)? {
+        await read { try $0.dayRange() } ?? nil
+    }
+
+    // MARK: 清除
+
+    func clearAll() async {
+        batch = StatsBatch()
+        _ = await read { try $0.deleteAll() }
+        refreshTodayCount()
+        NotificationCenter.default.post(name: Self.didFlush, object: nil)
+    }
+
+    func clear(before date: Date) async {
+        let key = DayKey.make(date, calendar: calendar)
+        _ = await read { try $0.deleteBefore(day: key) }
+        refreshTodayCount()
+        NotificationCenter.default.post(name: Self.didFlush, object: nil)
+    }
+
+    // MARK: 内部
+
+    private func refreshTodayCount() {
+        let now = Date()
+        todayKey = DayKey.make(now, calendar: calendar)
+        let period = StatsPeriod(kind: .day, containing: now, calendar: calendar)
+        Task {
+            if let report = await report(period: period) {
+                todayCount = report.total
+            }
+        }
+    }
+
+    private func syncPauseState() {
+        guard let store else { return }
+        let paused = Preferences.statsPaused
+        let now = Date()
+        queue.async { try? store.notePause(paused, at: now) }
+    }
+
+    /// 保留时长：启动时、改设置时、每天第一次落盘时清掉超期的行。
+    private func applyRetention() {
+        let months = Preferences.statsRetentionMonths
+        guard let store, months > 0,
+              let cutoff = calendar.date(byAdding: .month, value: -months, to: calendar.startOfDay(for: Date()))
+        else { return }
+        let key = DayKey.make(cutoff, calendar: calendar)
+        queue.async { _ = try? store.deleteBefore(day: key) }
+    }
+
+    private func startTimers() {
+        let timer = Timer(timeInterval: Self.flushInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.flush()
+                let key = DayKey.make(Date(), calendar: self.calendar)
+                if key != self.todayKey {
+                    self.applyRetention()
+                    self.refreshTodayCount()
+                }
+            }
+        }
+        timer.tolerance = 5
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        let workspace = NSWorkspace.shared.notificationCenter
+        observers.append(workspace.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.flushSynchronously() }
+        })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: Preferences.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.preferencesChanged() }
+        })
+    }
+
+    private func preferencesChanged() {
+        let paused = Preferences.statsPaused
+        if paused != lastPaused {
+            lastPaused = paused
+            flush()
+            syncPauseState()
+        }
+        applyRetention()
+    }
+}

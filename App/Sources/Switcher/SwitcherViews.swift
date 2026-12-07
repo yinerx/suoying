@@ -6,8 +6,8 @@ import SwitcherCore
 /// - 顶部「朱批聚焦栏」：当前窗口的图标、完整标题、应用名 · 模式说明；
 /// - 中部大缩略图卡片：应用图标内收到缩略图左下角，下方只写单行窗口标题。
 ///
-/// 液态玻璃风格「凝露」：一整块清透折光边的玻璃托盘 + 托住文字的凝实芯，选中卡片底下垫一块
-/// 随选中项滑动的高透玻璃光晕；宣纸风格是不透明纸色整块底子。两种风格共用同一套布局与 `InkPalette` 墨色。
+/// 液态玻璃「凝露」：一整块清透折光边的玻璃托盘 + 托住文字的凝实芯，选中卡片底下垫一块
+/// 随选中项滑动的高透玻璃光晕。颜色统一从 `InkPalette` 取。
 struct SwitcherView: View {
     @ObservedObject var model: SwitcherViewModel
     @Environment(\.accessibilityReduceTransparency) private var envReduceTransparency
@@ -18,7 +18,6 @@ struct SwitcherView: View {
     /// SwiftUI 环境值与 NSWorkspace 读数任一为真就算开启。
     private var appearance: PanelAppearance {
         PanelAppearance.resolve(
-            style: model.panelStyle,
             reduceTransparency: envReduceTransparency || model.reduceTransparency,
             increaseContrast: envContrast == .increased || model.increaseContrast,
             reduceMotion: envReduceMotion || model.reduceMotion
@@ -27,7 +26,6 @@ struct SwitcherView: View {
 
     private var palette: InkPalette {
         InkPalette(
-            surface: appearance.surface,
             colorScheme: colorScheme,
             increasedContrast: appearance.increasedContrast
         )
@@ -40,7 +38,7 @@ struct SwitcherView: View {
     var body: some View {
         ZStack {
             backdrop
-            if appearance.surface == .glass && model.isPresented {
+            if model.isPresented {
                 GlassCore(palette: palette).transition(.opacity)
             }
             if model.isPresented {
@@ -57,22 +55,14 @@ struct SwitcherView: View {
 
     @ViewBuilder
     private var backdrop: some View {
-        switch appearance.surface {
-        case .glass:
-            // 托盘放在常驻容器里：出现 / 消失走 materialize（减少动态效果时为 identity）。
-            GlassEffectContainer(spacing: 0) {
-                ZStack {
-                    if model.isPresented {
-                        GlassTrayBackground(palette: palette, transition: appearance.motion.glassTransition)
-                    }
+        // 托盘放在常驻容器里：出现 / 消失走 materialize（减少动态效果时为 identity）。
+        GlassEffectContainer(spacing: 0) {
+            ZStack {
+                if model.isPresented {
+                    GlassTrayBackground(palette: palette, transition: appearance.motion.glassTransition)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        case .paper:
-            if model.isPresented {
-                PaperBackground(increasedContrast: appearance.increasedContrast)
-                    .transition(.opacity)
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -145,7 +135,7 @@ struct CardGridView: View {
     private var paddedRows: some View {
         gridRows
             .backgroundPreferenceValue(SelectedCardBoundsKey.self) { anchor in
-                if appearance.selectionHalo, let anchor {
+                if let anchor {
                     haloLayer(around: anchor)
                 }
             }
@@ -362,26 +352,5 @@ struct SelectionHalo: View {
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-    }
-}
-
-/// 宣纸风格的整块底子：不透明纸色。不是玻璃，所以可以有描边和投影。
-struct PaperBackground: View {
-    let increasedContrast: Bool
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Theme.panelCorner, style: .continuous)
-    }
-
-    var body: some View {
-        shape.fill(Theme.paper)
-            .overlay(
-                shape.strokeBorder(
-                    increasedContrast ? Theme.strongHairline : Theme.hairline,
-                    lineWidth: increasedContrast ? 1.5 : 0.5
-                )
-            )
-            // 半径 + 偏移不超过透明边 windowMargin，投影不被裁。
-            .shadow(color: .black.opacity(0.22), radius: 16, y: 6)
     }
 }

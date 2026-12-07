@@ -25,7 +25,7 @@ public enum PanelDimensions {
     public static let rowSpacing = 18.0
     public static let maxColumns = 5
     public static let panelPadding = 26.0
-    /// 网格上下预留的余量：选中玻璃光晕（外扩 8pt）、宣纸选中卡片的抬起放大与朱砂描边不被滚动区域裁掉。
+    /// 网格上下预留的余量：选中玻璃光晕（外扩 8pt）不被滚动区域裁掉。
     public static let gridVerticalInset = 10.0
 
     // MARK: 网格之外的固定高度（顶部朱批聚焦栏 + 底部留白）

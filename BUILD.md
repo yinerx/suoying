@@ -11,16 +11,12 @@
 | 系统 | macOS 26 或更新（你的 macOS 27 + MacBook Air M4 即可）。App 的最低系统是 macOS 26.0 |
 | Xcode | Xcode 26 或更新（需要 macOS 26 SDK；Swift 6.x 编译器，工程以 Swift 5 语言模式编译） |
 | XcodeGen | `brew install xcodegen` |
-| 签名 | 自签名证书「Suoying Signing」（`tools/make-signing-cert.sh` 生成，见第 2 节）；以后要公证再换 Developer ID Application 证书 |
-| Rust | rustup 的 stable 工具链 + 两个目标：`rustup target add aarch64-apple-darwin x86_64-apple-darwin`（构建 `bridge/`，nsh 界面的桥接静态库） |
-| nsh CLI | **v0.8.1**，与 `bridge/Cargo.toml` 锁定的版本一致：从 [longbridge/nsh Releases](https://github.com/longbridge/nsh/releases/tag/v0.8.1) 下载 `nsh-macos-arm64.tar.gz` 与 `.sha256`，`shasum -a 256 -c` 核对后解到 `~/.nsh`，把 `~/.nsh/bin` 加进 PATH |
+| 可选 | Apple Developer 账号（用 Apple Development 证书做稳定签名；发布时需要 Developer ID Application 证书） |
 
 ```bash
 xcode-select -p                 # 确认指向 Xcode 26+
 xcodebuild -version
 xcodegen --version
-cargo --version && rustup target list --installed   # 含 aarch64-apple-darwin / x86_64-apple-darwin
-nsh --version                                        # nsh 0.8.1
 ```
 
 ## 2. 生成工程并构建
@@ -30,81 +26,32 @@ cd /path/to/app                 # 本仓库根目录
 xcodegen generate               # 生成 Suoying.xcodeproj（已在 .gitignore 里，不入库）
 ```
 
-### 固定签名身份：自签名证书「Suoying Signing」（默认）
+### 方式 A：用你的开发团队签名（推荐）
 
-辅助功能 / 屏幕录制权限（TCC）按代码签名的 **designated requirement** 记账：
-
-- ad-hoc 签名（`codesign -s -`）的 requirement 是 `cdhash H"…"`，每次编译都变，系统认为是「另一个 App」，要重新授权；
-- 用证书签名时 requirement 是 `identifier "io.github.yinerx.suoying" and certificate … = H"…"`，只要还是同一张证书，**重新编译、App 内更新后权限都保留**。
-
-`project.yml` 默认用钥匙串里的「Suoying Signing」签名（Debug / Release、本机 / CI 一致）。第一次在这台 Mac 上构建前生成一次证书：
-
-```bash
-tools/make-signing-cert.sh      # 生成并信任证书（弹一次系统密码框），p12 与口令导出到 ~/.suoying-signing/
-security find-identity -v -p codesigning | grep "Suoying Signing"   # 确认身份有效
-```
-
-然后照常构建：
+辅助功能 / 屏幕录制权限是按「代码签名身份」记的。用固定的 Apple Development 证书签名，重新编译后权限不会丢。
 
 ```bash
 xcodebuild -project Suoying.xcodeproj -scheme Suoying -configuration Debug \
-  -derivedDataPath build build
+  -derivedDataPath build DEVELOPMENT_TEAM=你的TeamID build
 open build/Build/Products/Debug/Suoying.app
-codesign -d -r- build/Build/Products/Debug/Suoying.app   # designated requirement 里应有 certificate，而不是 cdhash
+```
+
+也可以 `open Suoying.xcodeproj`，在 Signing & Capabilities 里选 Team，然后 ⌘R。
+
+### 方式 B：临时 ad-hoc 签名（不需要账号）
+
+```bash
+xcodebuild -project Suoying.xcodeproj -scheme Suoying -configuration Debug \
+  -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+  ENABLE_HARDENED_RUNTIME=NO build
+open build/Build/Products/Debug/Suoying.app
 ```
 
 注意：
-- 钥匙串里没有这张证书时 `xcodebuild` 会报 `No signing certificate "Suoying Signing" found`，先运行上面的脚本。
-- 自签名证书没有 Team ID，所以 Hardened Runtime 保持关闭（`project.yml` 里 `ENABLE_HARDENED_RUNTIME: NO`）；否则 Library Validation 会在 `dyld` 阶段拒绝内嵌的 `SwitcherCore.framework`，App 启动即退。
-- **从 ad-hoc 构建切换过来时需要最后一次重新授权**：在系统设置里把旧的「梭影 / Suoying」条目删掉（`−` 按钮），再按引导授权。之后再构建不用重新授权。
-- 请备份 `~/.suoying-signing/`。换了证书，所有用户都要重新授权一次。
-- 自签名证书不能公证。下载的发布版首次打开需在「系统设置 → 隐私与安全性」里允许；以后要公证时换 Developer ID 证书（第 5 节）。
-
-### 临时 ad-hoc 签名（不推荐，只用于没有证书的机器）
-
-```bash
-xcodebuild -project Suoying.xcodeproj -scheme Suoying -configuration Debug \
-  -derivedDataPath build CODE_SIGN_IDENTITY=- build
-```
-
-ad-hoc 签名每次编译后身份都会变，每次都要在系统设置里删掉旧条目再重新授权。
+- ad-hoc 签名没有 Team ID，必须关闭 Hardened Runtime（`ENABLE_HARDENED_RUNTIME=NO`）；否则 macOS 的 Library Validation 会在 `dyld` 阶段拒绝加载内嵌的 `SwitcherCore.framework`，导致 App 无法启动。
+- ad-hoc 签名每次编译后签名都会变，系统可能认为是「另一个 App」，需要在系统设置里把旧条目删掉（`−` 按钮）再重新授权。
 
 App 是菜单栏 App（`LSUIElement`），启动后没有 Dock 图标，只在菜单栏出现一个叠放窗口的图标。
-
-### nsh 界面（实验，默认关闭）
-
-切换面板正在改成 nsh（TSX）渲染：原生内核（AX、⌘Tab、截图、更新、NSPanel）不变，只把面板里的 SwiftUI 视图换成 `ui/` 工程。
-两条预构建脚本会自动跑（`project.yml` 的 preBuildScripts）：
-
-- **Build nsh UI bridge (Rust)**：`bridge/build-for-xcode.sh` 按 `$ARCHS` 编出 `bridge/target/xcode/libsuoying_ui_bridge.a` 和链接参数 `link-args.txt`，静态链进主程序（不新增 framework）。首次编译 nsh 依赖要几分钟，日志在 `bridge/target/xcode/cargo-<arch>.log`。
-- **Bundle nsh UI (TSX)**：`tools/build-ui.sh` 把 `ui/` 打成 `Suoying.app/Contents/Resources/ui/`。缺 nsh CLI 时只告警、不打包，App 照常用 SwiftUI 界面。
-
-打开方式：菜单栏「nsh 界面（实验，重启后生效）」勾上 → 退出重开。取消勾选即回到 SwiftUI 版。
-
-界面来源的优先级（`UISourcePolicy`）：Debug 构建下的开发目录 → Application Support 里校验通过的签名包 → `.app` 内置。
-
-**只改界面时的开发循环（不重新构建 App、不动授权、不用敲命令）**：
-
-Debug 版梭影的菜单栏里有「界面开发」子菜单：
-
-- **源码改动后自动重建**：默认打开。App 每秒检查一次仓库里的 `ui/` 源码（`App.tsx`、`nsh.json`、`src/`、`assets/`），有改动就调 `tools/build-ui.sh`，把界面重建到 `~/Library/Application Support/io.github.yinerx.suoying/ui-dev/`，面板随即换上。所以改完 TSX 保存，过一两秒再按 ⌘Tab 看就行；从 Linux 经 sshfs 写进来的改动也一样。
-- **立即重建界面**：菜单打开时可以按 ⌘R。
-- 子菜单第一行显示状态，例如「14:03:22 重建完成（1.8 秒），已换上」或「重建失败：……」。**查看构建日志**会打开完整输出，位置是 `~/Library/Logs/Suoying/ui-build.log`。
-- **重启梭影**：打开「nsh 界面」开关后要重启才生效，可以直接点这里。
-
-仓库位置取自编译时的源文件路径，所以 Debug 版要在构建它的那台 Mac 上运行。构建依赖 nsh CLI（第 1 节）。
-
-不想开 App 时也可以手动运行 `tools/install-ui-dev.sh`，效果相同。Release 版不读开发目录，删掉 `ui-dev/` 就回到内置界面。
-
-**延迟与错误日志**（每次推送到画出的耗时，`present` 是面板出现的首帧，`update` 是之后的刷新）：
-
-```bash
-log stream --level debug --predicate 'subsystem == "io.github.yinerx.suoying" && category == "nsh"'
-```
-
-权限引导窗也跟着这个开关：开着 nsh 时引导页由 `ui/` 的 onboarding 页渲染（`NshOnboardingHost`），SF Symbols 与 App 图标由宿主画成 PNG 传给界面；窗口高度跟内容走，回车等同「完成」。nsh 加载失败时自动退回 SwiftUI 版。
-
-**Linux 上看界面截图**（不需要 Mac）：`tools/ui-snapshots.sh` 用 SwitcherCore 现算切换面板 12 个场景（深 / 浅 × 玻璃 / 宣纸、1 / 8 / 30 扇窗、空、同应用、增强对比度、减少透明度、无缩略图）与权限引导页 6 个场景（未授权 / 部分 / 全部、深浅色、增强对比度）的状态，在 Xvfb 下渲染到 `ui/.snapshots/*.png`；另跑一组无头交互测试（引导页按钮回传的消息、内容高度）。GTK 后端画不出 Liquid Glass，玻璃用半透明底近似，玻璃质感以 Mac 实机为准。
 
 ## 3. 单元测试
 
@@ -130,16 +77,13 @@ xcodebuild test -project Suoying.xcodeproj -scheme Suoying -destination 'platfor
 - `SwitcherChromeTests`：只有 `⌘Tab` 在聚焦栏附带模式说明，同应用模式只显示应用名。
 - `PointerInteractionTests`：悬停防误触（面板出现前不采纳、静止指针不抢初始选中、细微抖动不解锁、真实移动解锁、解锁后指针不动时卡片从下面滑过也不采纳、重新上锁与会话结束关闭）；滚动边缘渐隐（内容放得下不渐隐、顶 / 中 / 底三种位置、回弹按到边处理）。
 - `UpdateManifestTests`：`latest.json` 完整解析、忽略多余字段、容忍数字字符串 `versionCode`、缺字段 / null / 类型错 / 负数、空 `downloadUrl` / 非 https / 缺少主机名、非法 JSON、可选字段容错。
-- `UpdatePolicyTests`：`versionCode` 整数比较（`versionName` 不参与）、`CFBundleVersion` 解析、HTTP 状态码分类、可重试回退判定、双源均失败时的错误择优、启动必查与 6 小时频率、时钟回拨、自动提示去重、SHA-256 校验、User-Agent 非空与默认端点。
+- `UpdatePolicyTests`：`versionCode` 整数比较（`versionName` 不参与）、`CFBundleVersion` 解析、HTTP 状态码分类、可重试回退判定、双源均失败时的错误择优、24 小时频率与时钟回拨、自动提示去重、SHA-256 校验、User-Agent 非空与默认端点。
 - `UpdateCheckerTests`：主源成功不触发备用、所有请求携带 `User-Agent` / `Accept`、网络错误 / 403 / 429 / 5xx 触发备用读取 `latest.json` 附件、404 / 非法 JSON 不触发备用、双源限流、无清单附件报无法判断、全离线（全部使用 `FakeFetcher`，不发真实网络请求）。
 - `GitHubReleaseTests`：从备用 API 的 `assets` 精确匹配 `latest.json`、缺附件不按 `tag_name` 猜版本、非 https / 空地址报错、畸形 JSON。
-- `CodeSignatureVerdictTests`：同身份通过、自签名证书（无 Team ID）同证书通过；当前为 ad-hoc / 未签名判为「无法校验」；候选未签名 / ad-hoc / Bundle ID 不同 / Team ID 不同（当前有 Team 而候选没有也算）/ 未满足 designated requirement（含自签名换证书）均拒绝；无法校验时不触发 requirement 求值。
-- `SwitcherUIStateTests` / `SwitcherUIMessageTests` / `UISourcePolicyTests`：nsh 界面协议（状态 JSON 字段、选中夹紧、外观与尺寸映射、文案）、界面回传消息解析（只收非负整数）、界面来源优先级（开发目录只在 Debug 生效；签名包只有比自带界面新才用）。
-- `UIPackageReleaseParsingTests` / `UIPackageUpdatePolicyTests` / `UIPackageVersionTests`：`latest.json` 的 `ui` 段（CI 写出的形状、`minHostApi` 缺省、哈希大小写、任何字段不对都忽略且不影响 App 更新）、只换界面的决策（比已装和自带都新、App 新版优先、宿主协议不够、回滚过的 build 不再装）。
-- `OnboardingUIStateTests` / `OnboardingUIMessageTests`：nsh 权限引导页的状态 JSON 与回传消息（权限种类、内容高度范围）。
+- `CodeSignatureVerdictTests`：同身份通过、当前为 ad-hoc / 未签名 / 无 Team ID 判为「无法校验」、候选未签名 / ad-hoc / Bundle ID 不同 / Team ID 不同 / 未满足 designated requirement 均拒绝、无法校验时不触发 requirement 求值。
 - `UpdateInstallerTests`：自动替换决策（签名一致或 ad-hoc 无法校验均允许、签名不一致拒绝、Bundle ID 不一致或缺失拒绝、目录不可写退回访达手动安装）与替换脚本生成（含单引号及特殊字符路径的 shell 转义、等待 PID、备份与失败回滚、清除 quarantine 与重新打开）。
 
-> `SwitcherCore` 只依赖标准库，`swift test` 也能在 Linux 的 Swift 工具链上跑（nsh 重构分支用 Swift 6.4.3 / Debian aarch64 跑过全部 253 项）。App 本体（AppKit / SwiftUI）只能在 Mac 上用 Xcode 编译。
+> `SwitcherCore` 只依赖标准库，`swift test` 也能在 Linux 的 Swift 工具链上跑（方案 C 改版时用 Swift 6.4.3 / Debian aarch64 跑过全部 176 项）。App 本体（AppKit / SwiftUI）只能在 Mac 上用 Xcode 编译。
 
 ## 4. 权限（首次运行必做）
 
@@ -165,12 +109,10 @@ Info.plist 里写了 `NSScreenCaptureUsageDescription` / `NSAccessibilityUsageDe
 
 ## 5. Developer ID 签名与公证（以后发布时做，本次未执行）
 
-目前用自签名证书「Suoying Signing」发版（第 2 节、6.1 节），不能公证。以后有 Apple Developer 账号时按本节换成 Developer ID + 公证；**换证书会让所有用户最后再重新授权一次**，此后 Developer ID 版本之间保持授权。
-
 本 App 不上 App Store（方案 4.3），走 Developer ID + 公证：
 
 - 非沙盒（`App/Suoying.entitlements` 里 `app-sandbox = false`）。理由：沙盒 App 无法用辅助功能控制其他 App 的窗口；后续 V1 计划的私有 API 也与沙盒不兼容。
-- 开启 Hardened Runtime（公证必需，届时把 `project.yml` 里的 `ENABLE_HARDENED_RUNTIME` 改回 `YES`），不需要任何运行时例外。
+- 开启 Hardened Runtime（`ENABLE_HARDENED_RUNTIME = YES`，公证必需），不需要任何运行时例外。
 
 步骤：
 
@@ -223,23 +165,12 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
    ```
 4. `.github/workflows/build.yml` 自动运行：
    - `build` job（`permissions: contents: read`，`macos-26`）：`xcodegen generate` → `swift test` → `xcodebuild test` → Release 构建 → `ditto` 打包 `dist/Suoying.zip`，并从构建出的 `Suoying.app/Contents/Info.plist` 读取 `versionName`、`versionCode`、`minimumSystemVersion` 与 ZIP 的 SHA-256。
-   - `release` job（仅在 `push` 且 `refs/tags/` 时触发，通过 `RELEASE_REPO_TOKEN` 发布到公开分发仓库 `yinerx/suoying-release`）：
+   - `release` job（仅在 `push` 且 `refs/tags/` 时触发，`permissions: contents: write`）：
      1. 校验 `versionCode` 为非负整数，且去掉可选前缀 `v` 后的 tag 名与 `Info.plist` 的 `versionName` 一致（不一致时直接失败，防止把错误版本号写入 `latest.json`；该校验不影响分支 / PR 构建）。
      2. 用 `git log` 提取自上一个 tag 以来的提交标题作为 `changelog`，并用 `jq` 生成 `dist/latest.json`（自动转义引号与换行）。
-     3. 用 `gh release create --repo yinerx/suoying-release --target main` 创建 Release，挂载固定文件名的 `dist/Suoying.zip` 与 `dist/latest.json`。
+     3. 用 `gh release create` 创建 Release，挂载固定文件名的 `dist/Suoying.zip` 与 `dist/latest.json`。
 
-> **跨仓库发布 Token**：App Release 与 UI 热更新包统一发布到公开分发仓库 `yinerx/suoying-release`，需在主仓库 secrets 配置 `RELEASE_REPO_TOKEN`（Fine-grained PAT，仅授予 `yinerx/suoying-release` 的 `Contents: Read and write` 权限）。
-
-> **签名**：CI 用与本机相同的自签名证书「Suoying Signing」签名，每个版本签名身份一致：用户更新后系统权限保留，App 内更新会严格比对签名身份。证书通过 GitHub secrets 提供（仓库里不提交任何证书或密钥）：
->
-> | Secret | 内容 |
-> | --- | --- |
-> | `SUOYING_SIGNING_P12` | `base64 -i ~/.suoying-signing/suoying-signing.p12` 的输出 |
-> | `SUOYING_SIGNING_P12_PASSWORD` | `~/.suoying-signing/p12-password.txt` 的内容 |
->
-> 推 tag 时缺少这两个 secrets，`build` job 直接失败，不会发出签名身份不一致的版本；main / PR / 手动触发缺 secrets 时退回 ad-hoc，产物名带 `-adhoc` 后缀，只作构建自检。打包步骤会检查 designated requirement 绑定了证书（`certificate leaf/root = H"…"`）。
->
-> 从 0.0.7 及更早的 ad-hoc 版本升级时，旧版无法比对签名身份，会直接自动替换；替换后需要最后一次重新授权。
+> **签名提示**：当前 CI 尚未配置 Developer ID 证书，构建产物为临时 ad-hoc 签名（每次构建签名身份都不同，更新时无法比对签名身份，自动替换重启后系统权限可能需要重新授权）。**正式发版建议使用同一个 Developer ID Application 证书签名并公证**，以启用严格的签名身份校验并保持权限稳定；接入点已标注在 `.github/workflows/build.yml` 注释中（不提交任何证书或密钥）。
 
 ### 6.2 `latest.json` 格式与示例
 
@@ -251,7 +182,7 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
   "versionCode": 2,
   "versionName": "0.0.2",
   "changelog": "- 新增 App 内检查更新（菜单栏入口、自动检查与签名校验）\n- 修复部分边界问题",
-  "downloadUrl": "https://github.com/yinerx/suoying-release/releases/download/0.0.2/Suoying.zip",
+  "downloadUrl": "https://github.com/yinerx/suoying/releases/download/0.0.2/Suoying.zip",
   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "minimumSystemVersion": "26.0",
   "publishedAt": "2026-12-03T02:30:00Z"
@@ -261,55 +192,17 @@ App 内检查更新不引入 Sparkle 等第三方依赖，而是依赖 GitHub Re
 ### 6.3 App 内检查更新的行为
 
 - **菜单入口**：菜单栏 → 「检查更新…」（手动检查）与「自动检查更新」开关（默认开启，存在 UserDefaults 的 `automaticallyCheckForUpdates`）。
-- **自动检查**：开关开启时，每次启动后延迟约 30 秒检查一次，不看上次检查的时间，所以重启就会查。之后每小时判断一次，距上次成功检查满 6 小时（或从未成功过）再发起请求。失败不记检查时间，约一小时后重试；失败静默不弹窗；同一 `versionCode` 提示过一次后记录到 `dismissedUpdateVersionCode`，自动检查不再重复弹窗，手动「检查更新…」仍会正常提示。
+- **自动检查**：启动后延迟约 30 秒检查一次（之后每 6 小时判断是否到达周期），仅在开关开启且距上次成功检查 ≥ 24 小时（或从未检查过）时发起请求；失败静默不弹窗；同一 `versionCode` 提示过一次后记录到 `dismissedUpdateVersionCode`，自动检查不再重复弹窗，手动「检查更新…」仍会正常提示。
 - **网络来源与回退**：
-  1. 主源：`https://github.com/yinerx/suoying-release/releases/latest/download/latest.json`（普通文件下载，`URLSession` 自动跟随 302 跳转）。
-  2. 仅当主源遇到可重试错误（网络不通 / 超时、HTTP 403 / 429、5xx）时，回退请求 `https://api.github.com/repos/yinerx/suoying-release/releases/latest`，从 `assets` 中精确查找名为 `latest.json` 的附件并下载其 `browser_download_url`（绝不拿 `tag_name` / `name` 比版本；若无该附件则提示无法判断）。404 与 JSON 格式错误不回退。
+  1. 主源：`https://github.com/yinerx/suoying/releases/latest/download/latest.json`（普通文件下载，`URLSession` 自动跟随 302 跳转）。
+  2. 仅当主源遇到可重试错误（网络不通 / 超时、HTTP 403 / 429、5xx）时，回退请求 `https://api.github.com/repos/yinerx/suoying/releases/latest`，从 `assets` 中精确查找名为 `latest.json` 的附件并下载其 `browser_download_url`（绝不拿 `tag_name` / `name` 比版本；若无该附件则提示无法判断）。404 与 JSON 格式错误不回退。
   3. 遇到 HTTP 403 / 429 时给出可读中文提示（建议换个网络或稍后再试），不只显示状态码。
   4. 所有请求均携带非空 `User-Agent: Suoying/<versionName> (macOS)`；超时 15 秒。
 - **版本判断与下载**：严格只比较 `versionCode` 整数（`versionName` 不参与比较）；下载严格使用 `latest.json` 中的 `downloadUrl`（强制 `https`），不自行拼接地址。
 - **校验与安装**：下载到 `~/Library/Caches/io.github.yinerx.suoying/Updates/<versionCode>/`，校验可选 SHA-256，使用 `/usr/bin/ditto` 解压，核对解压出的 `Info.plist` 中 `CFBundleVersion` 与 `versionCode` 一致、且 `CFBundleIdentifier` 与当前 App 一致，再使用 `Security.framework` 公开 API（`SecCodeCopySelf`、`SecStaticCodeCreateWithPath`、`SecCodeCopySigningInformation`、`SecCodeCopyDesignatedRequirement`、`SecStaticCodeCheckValidity`）比对签名：
-  - **校验通过或仅因当前运行的是 ad-hoc / 未签名构建而无法比对签名身份**（证书签名的版本之间一律严格比对：当前版本有 Team ID 时要求 Team 相同；自签名证书没有 Team ID，由 designated requirement 绑定的证书把关）：在工作目录生成独立的 bash 安装脚本并通过 `nohup` 脱离当前进程运行，退出当前 App 后等待进程结束，将当前运行路径的 App 暂存为 `.old`、用 `/usr/bin/ditto` 拷贝新版到原路径（失败时把 `.old` 移回恢复）、成功后删除 `.old` 并执行 `/usr/bin/xattr -dr com.apple.quarantine`，最后用 `/usr/bin/open` 重新打开并清理临时工作目录。替换目标始终是当前运行 App 的实际路径（`Bundle.main.bundleURL`），不写死 `/Applications`。
+  - **校验通过或仅因 ad-hoc 无法比对签名身份**：在工作目录生成独立的 bash 安装脚本并通过 `nohup` 脱离当前进程运行，退出当前 App 后等待进程结束，将当前运行路径的 App 暂存为 `.old`、用 `/usr/bin/ditto` 拷贝新版到原路径（失败时把 `.old` 移回恢复）、成功后删除 `.old` 并执行 `/usr/bin/xattr -dr com.apple.quarantine`，最后用 `/usr/bin/open` 重新打开并清理临时工作目录。替换目标始终是当前运行 App 的实际路径（`Bundle.main.bundleURL`），不写死 `/Applications`。
   - **签名不一致或应用标识不一致**：拒绝安装，自动删除下载的临时目录并弹窗提示原因。
   - **目标所在目录不可写或启动替换脚本失败**：不崩溃，保留已解压的新版，退回访达手动安装弹窗（「无法自动替换，请手动安装」，提供「在访达中显示并退出」与「仅在访达中显示」）。
-
-### 6.4 只更新界面（nsh 签名界面包，不换 App、不重新授权）
-
-切换面板用 nsh 界面时，界面可以单独发布：已安装的梭影在检查更新时静默下载、校验后热重载，不弹窗、不重启，系统授权不受影响。
-
-**一次性准备**（需要 nsh CLI 0.8.1）：
-
-```bash
-tools/make-ui-keys.sh
-```
-
-- 在 `~/.suoying-signing/ui/` 生成根密钥与发布密钥，以及只允许签 `io.github.yinerx.suoying.ui` 的发布证书（3 年；到期前 `tools/make-ui-keys.sh --renew`）。**`root.secret` 请离线备份**，丢失就只能换根公钥、发新 App。
-- 根公钥复制到 `App/Resources/ui-root.pub`：App 只信任它签过的界面包。公钥不是秘密，可以提交；不提交的话把同样的内容填进仓库变量 `SUOYING_UI_ROOT_PUB`，CI 构建时补上。没有根公钥的构建不加载单独发布的界面包，只用自带界面。
-- 按脚本提示添加 secrets `SUOYING_UI_RELEASE_SECRET`、`SUOYING_UI_RELEASE_CERT`。
-
-**发布一版界面**（在网页上点按钮即可）：
-
-1. 界面改动已经合进 `main`，并推到 GitHub。
-2. 打开 GitHub 仓库 → **Actions** → **UI Release** → **Run workflow**，分支选 `main`。版本号可以留空（沿用 `ui/nsh.json` 的 `version`），也可以填一个新的，例如 `0.2.0`。点运行。
-3. `.github/workflows/ui-release.yml` 自动：
-   - 把 `ui/nsh.json` 的 `build` 加一，取它和已有 `ui-*` tag 中较大的那个再加一；提交到 `main`，并打 tag `ui-<build>`；
-   - 核对 tag 与 `build` 一致，`nsh publish` 签名打包，并用根公钥 `nsh verify` 验一遍；
-   - 在公开分发仓库 `yinerx/suoying-release` 建一个**不标为 latest** 的 Release `ui-<build>`，挂上 `Suoying-UI.nshpkg`；
-   - 在 `yinerx/suoying-release` 当前最新 App Release 的 `latest.json` 里写入 `ui` 段（`version`、`build`、`minHostApi`、`downloadUrl`、`sha256`）。
-
-也可以照旧手动发：改好 `build` 并提交，然后推 tag `ui-<build>`。如果 `main` 开了分支保护、禁止 Actions 直接推送，就只能手动发。
-
-改了宿主协议（`ui/src/protocol.ts` 的 `PROTOCOL_VERSION` 与 `SwitcherUIState.protocolVersion`）的界面需要新 App，按 6.1 正常发 App 版本，不要走这里。
-
-**App 里的行为**（`UIPackageUpdater`、`UIPackageStore`，策略在 `UIPackageUpdatePolicy`）：
-
-- 只在菜单里开着 nsh 界面时才更新；有 App 新版时让位给 App 更新。
-- 界面包的 `build` 要比已安装的、也比 App 自带的（`Resources/ui/build.json`）新；`minHostApi` 不超过宿主协议版本；装坏回滚过的 build 不再自动装。
-- 每次启动都会检查（见 6.3「自动检查」），所以重启就能拿到新界面。手动「检查更新…」时，如果 App 已是最新，会等界面包下载换上后再弹提示。提示里会写「界面已更新到 …」、「界面 … 也是最新的」或失败原因。
-- 菜单顶部第二行显示面板正在用的界面版本和来源，例如「界面 0.2.0（build 3）· 已单独更新」。
-- 下载 → 核对 sha256 → nsh 签名校验（内置根公钥、证书、吊销、防回滚）→ 原子换上，旧版留作 `previous.nshpkg` → 面板收起时热重载。
-- 新包要在 10 秒内画出首帧才记下它的 build；加载失败或超时就换回上一版（没有上一版就退回自带界面），这个 build 记为已拒绝。
-- App 更新后，自带界面不比已安装的界面包旧时，以自带界面为准。
 
 ## 7. 手动测试清单（MVP）
 
@@ -395,9 +288,9 @@ tools/make-ui-keys.sh
 - [ ] 发现新版（远端 `versionCode` > 当前）时，弹窗展示新版本名、当前版本名与可滚动更新说明，提供「更新并重启」与「以后再说」。
 - [ ] 点击「更新并重启」弹出进度小窗并支持「取消」；取消后不会继续弹窗或残留文件。
 - [ ] 在可写目录运行（不限于 `/Applications`）且签名校验通过，或仅因 ad-hoc 构建无法比对签名身份时：完成下载与校验后自动替换当前运行的 App 并重新打开，且清理临时工作目录。
-- [ ] 在「Suoying Signing」签名的构建上：同一证书签名的新版自动替换并重启，**重启后辅助功能与屏幕录制仍是已授权**；换了证书、ad-hoc 签名、篡改包或 `CFBundleIdentifier` 不一致的新包被拒绝并自动删除临时目录。
+- [ ] 在同一 Developer ID 签名构建上（配置证书后）：同签名新版自动替换并重启；不同 Team、篡改包或 `CFBundleIdentifier` 不一致的新包被拒绝并自动删除临时目录。
 - [ ] 将 App 放到只读或无写入权限的目录运行并触发更新时：不崩溃，退回访达手动安装弹窗，点击「在访达中显示并退出」可在访达中定位到解压出的 `Suoying.app` 并退出当前实例。
-- [ ] 启动自动检查：开启开关后重启 App，即使刚检查过，约 30 秒后也会自动检查；断网时静默不弹窗；发现新版弹出一次并点「以后再说」后，再次重启不会对同一 `versionCode` 重复弹窗，但手动点「检查更新…」仍能看到新版。
+- [ ] 启动自动检查：开启开关且超过 24 小时（或把 `lastUpdateCheck` 调到 25 小时前）重启 App，约 30 秒后自动检查；断网时静默不弹窗；发现新版弹出一次并点「以后再说」后，再次重启不会对同一 `versionCode` 重复弹窗，但手动点「检查更新…」仍能看到新版。
 - [ ] 关闭「自动检查更新」后重启，等待 30 秒以上不会发起自动检查请求。
 
 ## 8. 已知局限（MVP 刻意不做，或公开 API 做不到）

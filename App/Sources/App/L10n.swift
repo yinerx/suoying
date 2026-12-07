@@ -17,37 +17,11 @@ enum L10n {
     static func menuSummary(_ version: String) -> String {
         String(format: tr("menu.summary", "梭影 %@ · ⌘Tab 呼出"), version)
     }
-    /// 菜单顶部第二行：切换面板正在用的 nsh 界面版本与来源。
-    static func menuUIVersion(_ version: String, _ build: Int, _ source: String) -> String {
-        String(format: tr("menu.uiVersion", "界面 %@（build %@）· %@"), version, String(build), source)
-    }
-    static var menuUISourceBundled: String { tr("menu.uiSource.bundled", "随 App 自带") }
-    static var menuUISourcePackage: String { tr("menu.uiSource.package", "已单独更新") }
-    static var menuUISourceDevelopment: String { tr("menu.uiSource.development", "开发目录") }
-    static var menuUIUnknownVersion: String { tr("menu.uiVersion.unknown", "界面（版本未知）") }
-    static var menuUIFallback: String { tr("menu.uiFallback", "nsh 界面没能加载，正在用 SwiftUI 版") }
     /// 打开菜单时缺少权限，「权限与引导…」后附状态提示。
     static var menuPermissionsNeeded: String { tr("menu.permissionsNeeded", "权限与引导…（待授权）") }
     static var menuPanelStyle: String { tr("menu.panelStyle", "面板风格") }
     static var menuPanelStyleGlass: String { tr("menu.panelStyle.glass", "液态玻璃") }
     static var menuPanelStylePaper: String { tr("menu.panelStyle.paper", "宣纸") }
-    static var menuNshEngine: String { tr("menu.nshEngine", "nsh 界面（实验，重启后生效）") }
-    // 界面开发（只有 Debug 构建显示）
-    static var menuUIDev: String { tr("menu.uiDev", "界面开发") }
-    static var menuUIDevAutoBuild: String { tr("menu.uiDev.autoBuild", "源码改动后自动重建") }
-    static var menuUIDevBuildNow: String { tr("menu.uiDev.buildNow", "立即重建界面") }
-    static var menuUIDevShowLog: String { tr("menu.uiDev.showLog", "查看构建日志") }
-    static var menuUIDevRelaunch: String { tr("menu.uiDev.relaunch", "重启梭影") }
-    static var menuUIDevNoSource: String { tr("menu.uiDev.noSource", "找不到 ui/ 源码（Debug 版要在构建它的 Mac 上运行）") }
-    static var menuUIDevEngineOff: String { tr("menu.uiDev.engineOff", "nsh 界面没开：勾上上面的开关并重启后才看得到") }
-    static var menuUIDevIdle: String { tr("menu.uiDev.idle", "等待源码改动") }
-    static var menuUIDevBuilding: String { tr("menu.uiDev.building", "正在重建…") }
-    static func menuUIDevSucceeded(_ time: String, _ seconds: Double) -> String {
-        String(format: tr("menu.uiDev.succeeded", "%@ 重建完成（%.1f 秒），已换上"), time, seconds)
-    }
-    static func menuUIDevFailed(_ time: String, _ message: String) -> String {
-        String(format: tr("menu.uiDev.failed", "%@ 重建失败：%@"), time, message)
-    }
     static var menuCheckForUpdates: String { tr("menu.checkForUpdates", "检查更新…") }
     static var menuAutoCheckUpdates: String { tr("menu.autoCheckUpdates", "自动检查更新") }
     static var menuQuit: String { tr("menu.quit", "退出梭影") }
@@ -87,27 +61,6 @@ enum L10n {
     static var updateChecking: String { tr("update.checking", "正在检查更新…") }
     static func updateDownloading(_ version: String) -> String {
         String(format: tr("update.downloading", "正在下载梭影 %@…"), version)
-    }
-    static func updateDownloadingUI(_ version: String) -> String {
-        String(format: tr("update.ui.downloading", "梭影已是最新，正在下载新界面 %@…"), version)
-    }
-    static func updateUIInstalled(_ version: String, _ build: Int) -> String {
-        String(format: tr("update.ui.installed", "界面已更新到 %@（build %@），已经换上。"), version, String(build))
-    }
-    static func updateUIInstalledButDevelopment(_ version: String, _ build: Int) -> String {
-        String(
-            format: tr("update.ui.installedDev", "界面 %@（build %@）已下载装好；Debug 版正在用开发目录的界面，所以面板不会换。"),
-            version, String(build)
-        )
-    }
-    static func updateUIUpToDate(_ version: String, _ build: Int) -> String {
-        String(format: tr("update.ui.upToDate", "界面 %@（build %@）也是最新的。"), version, String(build))
-    }
-    static func updateUIFailed(_ version: String, _ reason: String) -> String {
-        String(format: tr("update.ui.failed", "发现新界面 %@，但没能装上：%@"), version, reason)
-    }
-    static var updateUIRejectedReason: String {
-        tr("update.ui.rejected", "这一版上次装上后没能正常显示，已经退回，不再自动安装。")
     }
     static var updateUpToDateTitle: String { tr("update.upToDate.title", "已是最新版本") }
     static func updateUpToDateMessage(_ version: String) -> String {

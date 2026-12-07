@@ -18,10 +18,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private var hotkeysFailed: Bool
     private var hotkeyFailedItem: NSMenuItem?
     private var permissionsItem: NSMenuItem?
-    private var uiVersionItem: NSMenuItem?
-    #if DEBUG
-    private var uiDevStatusItem: NSMenuItem?
-    #endif
 
     init(
         hotkeysFailed: Bool = false,
@@ -52,10 +48,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         onMenuWillOpen()
         permissionsItem?.title = PermissionCenter.allGranted ? L10n.menuPermissions : L10n.menuPermissionsNeeded
         hotkeyFailedItem?.isHidden = !hotkeysFailed
-        refreshUIVersion()
-        #if DEBUG
-        refreshUIDevStatus()
-        #endif
     }
 
     // MARK: 图标
@@ -110,32 +102,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         failedItem.isHidden = !hotkeysFailed
         hotkeyFailedItem = failedItem
         menu.addItem(failedItem)
-        let uiVersion = info("")
-        uiVersionItem = uiVersion
-        menu.addItem(uiVersion)
-        refreshUIVersion()
-    }
-
-    /// 「界面 0.2.0（build 3）· 已单独更新」：只在这次启动用了 nsh 界面时显示。
-    private func refreshUIVersion() {
-        let text = Self.uiVersionText()
-        uiVersionItem?.title = text ?? ""
-        uiVersionItem?.isHidden = text == nil
-    }
-
-    private static func uiVersionText() -> String? {
-        guard UIRuntimeStatus.nshRequested else { return nil }
-        guard let source = UIRuntimeStatus.loadedSource else { return L10n.menuUIFallback }
-        guard let version = UIRuntimeStatus.loadedVersion else { return L10n.menuUIUnknownVersion }
-        return L10n.menuUIVersion(version.version, version.build, sourceLabel(source))
-    }
-
-    private static func sourceLabel(_ source: UISource) -> String {
-        switch source {
-        case .bundled: return L10n.menuUISourceBundled
-        case .package: return L10n.menuUISourcePackage
-        case .development: return L10n.menuUISourceDevelopment
-        }
     }
 
     /// 行为与风格：列哪些窗口、同应用热键、面板风格。
@@ -144,7 +110,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(toggle(L10n.menuIncludeHidden, #selector(toggleHidden(_:)), Preferences.includeHiddenApps))
         menu.addItem(toggle(L10n.menuSameAppHotkey, #selector(toggleSameApp(_:)), Preferences.sameAppHotkeyEnabled))
         menu.addItem(panelStyleItem())
-        menu.addItem(toggle(L10n.menuNshEngine, #selector(toggleNshEngine(_:)), Preferences.uiEngine == .nsh))
     }
 
     /// 权限与更新。
@@ -156,9 +121,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(toggle(
             L10n.menuAutoCheckUpdates, #selector(toggleAutoCheckUpdates(_:)), Preferences.automaticallyCheckForUpdates
         ))
-        #if DEBUG
-        menu.addItem(uiDevItem())
-        #endif
     }
 
     private static var versionString: String {
@@ -223,12 +185,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// nsh 界面（实验）：面板创建后不再更换界面实现，所以重启后生效。
-    @objc private func toggleNshEngine(_ sender: NSMenuItem) {
-        Preferences.uiEngine = Preferences.uiEngine == .nsh ? .swiftUI : .nsh
-        sender.state = Preferences.uiEngine == .nsh ? .on : .off
-    }
-
     @objc private func showPermissions() {
         onShowPermissions()
     }
@@ -242,76 +198,3 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         sender.state = Preferences.automaticallyCheckForUpdates ? .on : .off
     }
 }
-
-#if DEBUG
-// MARK: - 界面开发（Debug）
-
-/// 「界面开发」子菜单：自动重建开关、立即重建、构建日志、重启，以及一行状态。
-/// 改 `ui/` 的 TSX 后不用敲命令：开着自动重建，保存后一两秒面板就换上新界面。
-extension StatusMenuController {
-    fileprivate func uiDevItem() -> NSMenuItem {
-        let builder = UIDevBuilder.shared
-        let submenu = NSMenu()
-        let status = info("")
-        uiDevStatusItem = status
-        submenu.addItem(status)
-        submenu.addItem(.separator())
-        let auto = toggle(L10n.menuUIDevAutoBuild, #selector(toggleUIDevAutoBuild(_:)), builder.autoBuild)
-        let buildNow = action(L10n.menuUIDevBuildNow, #selector(buildUINow))
-        buildNow.keyEquivalent = "r"
-        for item in [auto, buildNow] {
-            item.isEnabled = builder.isAvailable
-            submenu.addItem(item)
-        }
-        submenu.addItem(action(L10n.menuUIDevShowLog, #selector(showUIBuildLog)))
-        submenu.addItem(.separator())
-        submenu.addItem(action(L10n.menuUIDevRelaunch, #selector(relaunchApp)))
-        submenu.autoenablesItems = false
-
-        let parent = NSMenuItem(title: L10n.menuUIDev, action: nil, keyEquivalent: "")
-        parent.submenu = submenu
-        builder.onStatusChange = { [weak self] in self?.refreshUIDevStatus() }
-        refreshUIDevStatus()
-        return parent
-    }
-
-    fileprivate func refreshUIDevStatus() {
-        uiDevStatusItem?.title = Self.uiDevStatusText()
-    }
-
-    private static func uiDevStatusText() -> String {
-        let builder = UIDevBuilder.shared
-        guard builder.isAvailable else { return L10n.menuUIDevNoSource }
-        let time = { (date: Date) in date.formatted(date: .omitted, time: .standard) }
-        switch builder.status {
-        case .building: return L10n.menuUIDevBuilding
-        case let .succeeded(date, seconds):
-            return Preferences.uiEngine == .nsh ? L10n.menuUIDevSucceeded(time(date), seconds) : L10n.menuUIDevEngineOff
-        case let .failed(date, message): return L10n.menuUIDevFailed(time(date), message)
-        case .idle: return Preferences.uiEngine == .nsh ? L10n.menuUIDevIdle : L10n.menuUIDevEngineOff
-        }
-    }
-
-    @objc fileprivate func toggleUIDevAutoBuild(_ sender: NSMenuItem) {
-        UIDevBuilder.shared.autoBuild.toggle()
-        sender.state = UIDevBuilder.shared.autoBuild ? .on : .off
-    }
-
-    @objc fileprivate func buildUINow() {
-        UIDevBuilder.shared.build()
-    }
-
-    @objc fileprivate func showUIBuildLog() {
-        let url = UIDevBuilder.logFile
-        if FileManager.default.fileExists(atPath: url.path) {
-            NSWorkspace.shared.open(url)
-        } else {
-            NSWorkspace.shared.activateFileViewerSelecting([url.deletingLastPathComponent()])
-        }
-    }
-
-    @objc fileprivate func relaunchApp() {
-        PermissionCenter.relaunch()
-    }
-}
-#endif

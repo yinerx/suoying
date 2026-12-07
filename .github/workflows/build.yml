@@ -1,9 +1,10 @@
 name: Build
 
-# 用固定的自签名证书「Suoying Signing」签名（tools/make-signing-cert.sh 生成，secrets 里存 p12）。
-# 每个版本签名身份相同：系统权限（辅助功能 / 屏幕录制）在更新后保留，App 内更新可严格比对签名后自动替换。
-# 推 tag 发版时必须配置证书 secrets，否则中止；main / PR / 手动触发缺 secrets 时退回 ad-hoc，只作构建自检。
-# 自签名证书不能公证；以后换 Developer ID 签名 + 公证的步骤见 BUILD.md 第 5 节。仓库里不提交任何证书或密钥。
+# 未签名（ad-hoc）构建。
+# 注意：要让 App 内更新支持「签名一致直接覆盖安装」，正式发版必须使用**同一个**
+# Developer ID Application 证书签名并公证（尚未配置，也未写入任何证书/secrets）。
+# 当前 ad-hoc 签名每次构建的身份都不同。签名校验通过，或仅因 ad-hoc 无法比对签名身份时，App 内更新会自动替换当前应用并重新打开。
+# 接入 Developer ID 签名 + 公证的步骤与导出配置见 BUILD.md。
 on:
   push:
     branches: [main]
@@ -45,41 +46,6 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      # nsh 界面：Rust 宿主桥需要两种 macOS 目标（Release 是 universal）；TSX 界面用固定版本的 nsh CLI 打包，
-      # 版本与 bridge/Cargo.toml 锁定的 nsh crate 一致。下载后核对 SHA-256。
-      - name: Install Rust targets and nsh CLI
-        env:
-          NSH_VERSION: v0.8.1
-        run: |
-          set -euo pipefail
-          command -v rustup >/dev/null || { echo "::error::runner 上没有 rustup"; exit 1; }
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          cd "$RUNNER_TEMP"
-          base="https://github.com/longbridge/nsh/releases/download/$NSH_VERSION"
-          curl -fsSLO "$base/nsh-macos-arm64.tar.gz"
-          curl -fsSLO "$base/nsh-macos-arm64.tar.gz.sha256"
-          shasum -a 256 -c nsh-macos-arm64.tar.gz.sha256
-          mkdir -p "$HOME/.nsh"
-          tar xzf nsh-macos-arm64.tar.gz -C "$HOME/.nsh" --strip-components=1
-          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
-          "$HOME/.nsh/bin/nsh" --version
-
-      # 签名界面包的根公钥（tools/make-ui-keys.sh 生成）。仓库里没提交 App/Resources/ui-root.pub 时，
-      # 用仓库变量 SUOYING_UI_ROOT_PUB 补上；两边都没有就不内置，App 只用自带界面、不加载单独发布的界面包。
-      - name: Provide UI root public key
-        env:
-          UI_ROOT_PUB: ${{ vars.SUOYING_UI_ROOT_PUB }}
-        run: |
-          set -euo pipefail
-          if [ -f App/Resources/ui-root.pub ]; then
-            echo "ui-root.pub from repository"
-          elif [ -n "$UI_ROOT_PUB" ]; then
-            printf '%s\n' "$UI_ROOT_PUB" > App/Resources/ui-root.pub
-            echo "ui-root.pub from SUOYING_UI_ROOT_PUB"
-          else
-            echo "::warning::没有界面包根公钥：这次构建不会加载单独发布的界面包"
-          fi
-
       - name: Generate project
         run: xcodegen generate
 
@@ -96,63 +62,27 @@ jobs:
             ENABLE_HARDENED_RUNTIME=NO \
             | tail -n 60
 
-      # 固定签名身份：把 secrets 里的「Suoying Signing」p12 导入临时钥匙串，并信任为代码签名证书。
-      # 缺 secrets 时：推 tag 直接失败（发版必须身份一致）；其他触发退回 ad-hoc。
-      - name: Import signing certificate
-        id: sign
-        env:
-          P12_BASE64: ${{ secrets.SUOYING_SIGNING_P12 }}
-          P12_PASSWORD: ${{ secrets.SUOYING_SIGNING_P12_PASSWORD }}
-          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
-        run: |
-          set -euo pipefail
-          if [ -z "$P12_BASE64" ] || [ -z "$P12_PASSWORD" ]; then
-            if [ "$IS_TAG" = "true" ]; then
-              echo "::error::发版需要固定签名证书：请在仓库 secrets 中配置 SUOYING_SIGNING_P12 与 SUOYING_SIGNING_P12_PASSWORD（见 BUILD.md）。"
-              exit 1
-            fi
-            echo "::notice::未配置签名证书 secrets，本次构建使用 ad-hoc 签名，不能用于发版。"
-            echo "identity=-" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          KEYCHAIN="$RUNNER_TEMP/suoying-signing.keychain-db"
-          KEYCHAIN_PASSWORD=$(openssl rand -hex 24)
-          printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/signing.p12"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 3600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
-          rm -f "$RUNNER_TEMP/signing.p12"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
-          # 把临时钥匙串加进搜索列表，xcodebuild / codesign 才找得到身份。
-          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-          # 自签名证书要被信任为代码签名证书，才算有效的签名身份。
-          security find-certificate -c "Suoying Signing" -p "$KEYCHAIN" > "$RUNNER_TEMP/signing.cer.pem"
-          sudo security add-trusted-cert -d -r trustRoot -p codeSign \
-            -k /Library/Keychains/System.keychain "$RUNNER_TEMP/signing.cer.pem"
-          security find-identity -v -p codesigning "$KEYCHAIN"
-          security find-identity -v -p codesigning "$KEYCHAIN" | grep -q '"Suoying Signing"'
-          echo "identity=Suoying Signing" >> "$GITHUB_OUTPUT"
-
-      # 自签名证书与 ad-hoc 都没有 Team ID：如果同时开启 Hardened Runtime，macOS 的 Library Validation
-      # 会在 dyld 阶段拒绝加载内嵌的 SwitcherCore.framework，导致 App 启动即退。
-      # 因此关闭 Hardened Runtime，同时关闭 Xcode 默认注入的 get-task-allow。
-      - name: Build Release
-        env:
-          SIGN_IDENTITY: ${{ steps.sign.outputs.identity }}
+      # 正式签名接入点（未来配置 Developer ID 后替换下面的 ad-hoc 构建）：
+      # 1. 在临时钥匙串导入 Developer ID Application 证书；
+      # 2. 用 xcodebuild archive + xcodebuild -exportArchive（distribution/ExportOptions.plist）导出
+      #    （保留 project.yml Release 里的 ENABLE_HARDENED_RUNTIME: YES 以满足公证要求）；
+      # 3. 对打包出的 ZIP 运行 xcrun notarytool submit --wait，再对 .app 运行 xcrun stapler staple 后重新打包 ZIP。
+      #
+      # 当前 ad-hoc 签名没有 Team ID：如果同时开启 Hardened Runtime，macOS 的 Library Validation
+      # 会在 dyld 阶段拒绝加载内嵌的 ad-hoc SwitcherCore.framework，导致 App 启动即退。
+      # 因此 ad-hoc 构建必须关闭 Hardened Runtime，同时关闭 Xcode 默认注入的 get-task-allow。
+      - name: Build Release (ad-hoc signed)
         run: |
           set -o pipefail
           xcodebuild build \
             -project Suoying.xcodeproj -scheme Suoying -configuration Release \
             -derivedDataPath build \
-            CODE_SIGN_IDENTITY="$SIGN_IDENTITY" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             ENABLE_HARDENED_RUNTIME=NO CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
             | tail -n 40
 
       - name: Package Suoying.app
         id: pkg
-        env:
-          SIGN_IDENTITY: ${{ steps.sign.outputs.identity }}
         run: |
           set -euo pipefail
           APP="build/Build/Products/Release/Suoying.app"
@@ -163,16 +93,9 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP"
           CODESIGN_INFO=$(codesign -dv "$APP" 2>&1)
           printf '%s\n' "$CODESIGN_INFO"
-          if grep -Eq 'flags=.*runtime' <<< "$CODESIGN_INFO"; then
-            echo "::error::没有 Team ID 的签名携带了 Hardened Runtime（runtime 标志），内嵌 SwitcherCore.framework 会在 dyld 阶段因 Library Validation 失败。"
-            exit 1
-          fi
-          # 系统权限按 designated requirement 记账：证书签名时它必须绑定证书（certificate leaf / root = H"…"），
-          # 而不是每次构建都变的 cdhash，否则用户更新后要重新授权。
-          REQUIREMENT=$(codesign -d -r- "$APP" 2>&1)
-          printf '%s\n' "$REQUIREMENT"
-          if [ "$SIGN_IDENTITY" != "-" ] && ! grep -Eq 'certificate (leaf|root)' <<< "$REQUIREMENT"; then
-            echo "::error::designated requirement 没有绑定签名证书，更新后系统权限会丢失。"
+          if grep -q 'Signature=adhoc' <<< "$CODESIGN_INFO" \
+             && grep -Eq 'flags=.*runtime' <<< "$CODESIGN_INFO"; then
+            echo "::error::ad-hoc 签名携带了 Hardened Runtime（runtime 标志），内嵌 SwitcherCore.framework 会在 dyld 阶段因 Library Validation 失败。"
             exit 1
           fi
           mkdir -p dist
@@ -183,8 +106,7 @@ jobs:
           VERSION_CODE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")
           MIN_MACOS=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$PLIST")
           SHA256=$(awk '{print $1}' dist/Suoying.zip.sha256)
-          NAME="Suoying-${GITHUB_REF_NAME//\//-}"
-          if [ "$SIGN_IDENTITY" = "-" ]; then NAME="$NAME-adhoc"; fi
+          NAME="Suoying-${GITHUB_REF_NAME//\//-}-unsigned"
           {
             echo "name=$NAME"
             echo "version_name=$VERSION_NAME"
@@ -202,19 +124,16 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # 仅在推送 tag（refs/tags/）时在公开分发仓库（yinerx/suoying-release）创建 GitHub Release
-  # 并挂载固定文件名的 Suoying.zip 与 latest.json。
+  # 仅在推送 tag（refs/tags/）时创建 GitHub Release 并挂载固定文件名的 Suoying.zip 与 latest.json。
   # main 分支、功能分支、PR 和手动触发（workflow_dispatch）均不会执行此 job。
-  # 跨仓库发布使用 secret RELEASE_REPO_TOKEN（只授 yinerx/suoying-release 的 Contents 读写权限）。
+  # 权限收口：只有本 job 申请 contents: write，build job 保持 contents: read。
   release:
     needs: build
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
-    env:
-      RELEASE_REPO: yinerx/suoying-release
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -233,7 +152,7 @@ jobs:
           VERSION_CODE: ${{ needs.build.outputs.version_code }}
           MIN_MACOS: ${{ needs.build.outputs.min_macos }}
           SHA256: ${{ needs.build.outputs.sha256 }}
-          REPO: ${{ env.RELEASE_REPO }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           test -f dist/Suoying.zip
@@ -293,25 +212,19 @@ jobs:
             printf '%s\n\n' "$CHANGELOG"
             printf -- '---\n'
             printf 'SHA-256 (`Suoying.zip`): `%s`\n' "$SHA256"
-            printf '\n> 注意：本版本用固定的自签名证书「Suoying Signing」签名（未公证）。首次下载打开时需在「系统设置 → 隐私与安全性」里允许打开；从 ad-hoc 签名的旧版本（0.0.7 及更早）升级后需要最后一次重新授权辅助功能与屏幕录制，之后的更新会保留授权。App 内更新会比对签名身份，一致才自动替换并重新打开。\n'
+            printf '\n> 注意：当前 CI 构建为临时（ad-hoc）签名，每次构建签名身份不同；尚未配置 Developer ID 签名与公证。签名校验通过，或仅因 ad-hoc 无法比对签名身份时，App 内更新会自动替换当前应用并重新打开。自动替换重启后，系统权限可能需要重新授权。\n'
           } > dist/release-notes.md
 
       - name: Create GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
         run: |
           set -euo pipefail
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::缺少 secret RELEASE_REPO_TOKEN：请在主仓库 secrets 中配置对 ${RELEASE_REPO} 有 Contents 读写权限的 Fine-grained PAT。"
-            exit 1
-          fi
           # 仅挂载固定文件名的安装包与更新清单：Suoying.zip 与 latest.json
           gh release create "$TAG" \
             dist/Suoying.zip \
             dist/latest.json \
-            --repo "$RELEASE_REPO" \
-            --target main \
             --title "梭影 ${VERSION_NAME}" \
             --notes-file dist/release-notes.md

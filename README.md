@@ -52,15 +52,12 @@ macOS 菜单栏小工具：按 `⌘Tab` 呼出多行大缩略图切换器，只�
 ## 检查更新与发版
 
 - **菜单栏入口**：菜单栏提供「检查更新…」与「自动检查更新」开关（默认开启）。
-- **自动检查**：每次启动约 30 秒后在后台检查一次，所以重启一下就会查；运行中距上次成功检查满 6 小时再查。网络或服务异常时静默不打扰。同一新版本（按 `versionCode`）只自动提醒一次，手动检查不受这个限制。
-- **界面更新**（用 nsh 界面时）：检查时如果发现新的界面包，就静默下载并换上，不弹窗。手动「检查更新…」会等界面也更新完，再在提示里说明结果。菜单顶部第二行显示当前界面的版本和来源（随 App 自带 / 已单独更新 / 开发目录）。
+- **自动检查**：启动后延迟约 30 秒、且距上次成功检查满 24 小时才在后台检查；网络或服务异常静默不打扰；同一新版本（按 `versionCode`）只自动提醒一次，手动检查不受限制。
 - **更新机制**：
-  1. 先直接读取 `https://github.com/yinerx/suoying-release/releases/latest/download/latest.json`（跟随跳转）；
-  2. 仅在网络异常、403 / 429 或 5xx 等可重试失败时，回退至 GitHub Release API（`api.github.com/repos/yinerx/suoying-release/releases/latest`）查找名为 `latest.json` 的附件再解析（绝不拿 `tag_name` 比版本）；403 / 429 时给出「换个网络或稍后再试」的中文提示；
+  1. 先直接读取 `https://github.com/yinerx/suoying/releases/latest/download/latest.json`（跟随跳转）；
+  2. 仅在网络异常、403 / 429 或 5xx 等可重试失败时，回退至 GitHub Release API（`api.github.com/repos/yinerx/suoying/releases/latest`）查找名为 `latest.json` 的附件再解析（绝不拿 `tag_name` 比版本）；403 / 429 时给出「换个网络或稍后再试」的中文提示；
   3. 只比较 `versionCode` 整数判断是否有新版，只从 `latest.json` 的 `downloadUrl`（强制 `https`）下载，所有请求均带 `User-Agent: Suoying/<versionName> (macOS)`；
   4. 下载解压后校验可选 SHA-256、核对 `CFBundleVersion` 与 `CFBundleIdentifier`，并用 `Security.framework` 公开 API 比对代码签名。签名校验通过，或当前运行的是 ad-hoc / 未签名构建而无法比对签名身份时，会自动替换当前运行的 App 并重新打开；代码签名或应用标识不一致则拒绝安装并删除临时文件；目标所在目录不可写或无法启动替换脚本时，退回在访达中显示新版由用户手动安装。
-  5. 本机构建和发布版都用固定的自签名证书「Suoying Signing」签名（`tools/make-signing-cert.sh` 生成），designated requirement 绑定证书而不是 cdhash，所以重新构建、App 内更新后辅助功能与屏幕录制授权都保留；从 ad-hoc 版本切换过来时需要最后重新授权一次。见 [BUILD.md](BUILD.md#2-生成工程并构建)。
-  6. 用 nsh 界面（菜单里的实验开关）时，切换面板的界面还可以单独更新：推 `ui-<build>` tag 发一个签名界面包，App 检查更新时静默下载、校验签名后热重载，不换 App、不重启、不重新授权。见 [BUILD.md](BUILD.md#64-只更新界面nsh-签名界面包不换-app不重新授权)。
 - **自动发版**：推 tag 时由 `.github/workflows/build.yml` 自动测试、构建、生成 `latest.json` 并通过 `gh release create` 创建 Release（挂载固定文件名的 `Suoying.zip` 与 `latest.json`）。完整发版步骤、`latest.json` 字段示例与测试清单见 [BUILD.md](BUILD.md#6-发版与-app-内检查更新)。
 
 ```json
@@ -68,7 +65,7 @@ macOS 菜单栏小工具：按 `⌘Tab` 呼出多行大缩略图切换器，只�
   "versionCode": 2,
   "versionName": "0.0.2",
   "changelog": "- 新增 App 内检查更新",
-  "downloadUrl": "https://github.com/yinerx/suoying-release/releases/download/0.0.2/Suoying.zip",
+  "downloadUrl": "https://github.com/yinerx/suoying/releases/download/0.0.2/Suoying.zip",
   "sha256": "<64位十六进制SHA-256>",
   "minimumSystemVersion": "26.0",
   "publishedAt": "2026-12-03T02:30:00Z"
@@ -78,7 +75,7 @@ macOS 菜单栏小工具：按 `⌘Tab` 呼出多行大缩略图切换器，只�
 ## 结构
 
 ```
-Package.swift            SwiftPM：纯逻辑模块 SwitcherCore + 单测 + 开发工具 suoying-ui-fixtures
+Package.swift            SwiftPM：只描述纯逻辑模块 SwitcherCore + 单测
 project.yml              XcodeGen：App + SwitcherCore 框架 + 单测 bundle
 Sources/SwitcherCore/    纯逻辑（只依赖 Foundation 与 Swift 标准库）
   WindowModel.swift        窗口身份、矩形、AX / CG 快照、候选
@@ -100,10 +97,6 @@ Sources/SwitcherCore/    纯逻辑（只依赖 Foundation 与 Swift 标准库）
   UpdateChecker.swift      主源 / 备用 Release API 检查流程与请求头构造
   CodeSignatureVerdict.swift 代码签名比对裁决
   UpdateInstaller.swift    自动替换决策（签名 / Bundle ID / 目录可写）与替换脚本生成
-  SwitcherUIState.swift    nsh 界面协议：宿主推给界面的状态 JSON、界面回传的消息
-  UISource.swift           界面引擎开关（SwiftUI / nsh）与界面来源优先级
-  UIPackageUpdate.swift    latest.json 的 ui 段与「只换界面」的更新决策
-  OnboardingUIState.swift  nsh 权限引导页协议：状态 JSON 与回传消息
 Tests/SwitcherCoreTests/ XCTest 单测
 App/
   Info.plist, Suoying.entitlements
@@ -114,20 +107,9 @@ App/
   Sources/Switcher/        CGEventTap 热键、修饰键监听、控制器、面板、SwiftUI 视图
                            （SwitcherViews 根视图与网格 / SwitcherSpotlightBar 朱批聚焦栏 /
                             SwitcherWindowCard 卡片 / SwitcherEmptyState 空状态 / SwitcherMetrics 尺寸与动效）
-  Sources/Update/          URLSession 网络层、更新控制器、下载解压准备、Security 签名检查、替换重启、进度小窗、界面包静默更新（UIPackageUpdater）
-  Sources/UIHost/          nsh 界面宿主（实验）：桥接封装 NshSurface、界面来源选择与加载、签名界面包的安装 / 回滚、
-                           缩略图 / 图标落盘、切换面板与权限引导页两个宿主
-bridge/                  Rust 静态库：把 nsh 的 macOS AppView 以 C ABI 暴露给 Swift（import SuoyingUIBridge）
-ui/                      nsh 界面工程（TSX）：切换面板与权限引导页，逐项移植自现有 SwiftUI 视图；tests/ 是截图与交互测试
+  Sources/Update/          URLSession 网络层、更新控制器、下载解压准备、Security 签名检查、替换重启、进度小窗
 distribution/ExportOptions.plist   Developer ID 导出配置
 tools/make_icon.py                 占位图标生成脚本
-tools/make-signing-cert.sh         在 Mac 上生成固定签名身份「Suoying Signing」（自签名代码签名证书）
-tools/make-ui-keys.sh              生成 nsh 界面包的签名密钥（根 / 发布）与根公钥 ui-root.pub
-tools/build-ui.sh                  把 ui/ 打包成 bundle.js + app.json + capabilities.json（Xcode 预构建脚本调用）
-tools/install-ui-dev.sh            只改界面时：打包到开发目录，运行中的 Debug 版自动重新加载（Debug 版的「界面开发」菜单会自动做）
-tools/ui-snapshots.sh              Linux 上把界面渲染成截图（ui-fixtures 生成状态、make_ui_fixture_images.py 生成假图）
-docs/nsh-spike.md                  nsh 可行性探针记录与待 Mac 实测项
-docs/HANDOFF-nsh.md                nsh 重构的交接说明：架构、数据流、开发循环、发版、待办
 ```
 
 ## 只用公开 API

@@ -71,26 +71,12 @@ public enum UpdateCheckOutcome: Equatable, Sendable {
 }
 
 /// 自动检查的频率。
-///
-/// 每次启动都查一次（重启就能拿到新版，尤其是静默安装的界面包）；运行中距上次检查满 `automaticInterval` 再查。
-/// 不怕查得勤：主源 `latest.json` 走 GitHub 的下载 CDN；App 新版的弹窗另由 `UpdatePromptPolicy` 管，同一版本只弹一次。
 public enum UpdateSchedule {
-    /// 这次检查是怎么触发的。
-    public enum Trigger: Sendable {
-        /// App 刚启动（等片刻后）。
-        case launch
-        /// 运行中的定时检查。
-        case periodic
-    }
+    /// 距上次检查至少这么久才再查。
+    public static let automaticInterval: TimeInterval = 24 * 60 * 60
 
-    /// 运行中距上次检查至少这么久才再查。
-    public static let automaticInterval: TimeInterval = 6 * 60 * 60
-
-    /// 启动时总是该查；运行中从没查过、已过间隔，或者系统时钟被往回拨过（上次时间在未来），都算该查了。
-    public static func isDue(
-        _ trigger: Trigger = .periodic, lastCheck: Date?, now: Date, interval: TimeInterval = automaticInterval
-    ) -> Bool {
-        if trigger == .launch { return true }
+    /// 从没查过、已过间隔，或者系统时钟被往回拨过（上次时间在未来），都算该查了。
+    public static func isDue(lastCheck: Date?, now: Date, interval: TimeInterval = automaticInterval) -> Bool {
         guard let lastCheck else { return true }
         let elapsed = now.timeIntervalSince(lastCheck)
         return elapsed < 0 || elapsed >= interval

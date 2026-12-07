@@ -1,5 +1,0 @@
-# nsh 生成的类型声明与构建产物
-/.nsh/
-# Linux 截图（tools/ui-snapshots.sh）与生成的测试数据
-/.snapshots/
-/tests/.generated/

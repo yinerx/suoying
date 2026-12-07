@@ -9,7 +9,6 @@
 "menu.panelStyle" = "Panel Style";
 "menu.panelStyle.glass" = "Liquid Glass";
 "menu.panelStyle.paper" = "Rice Paper";
-"menu.nshEngine" = "nsh UI (experimental, takes effect after restart)";
 "menu.checkForUpdates" = "Check for Updates…";
 "menu.autoCheckUpdates" = "Automatically Check for Updates";
 "menu.quit" = "Quit Suoying";

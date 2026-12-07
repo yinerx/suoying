@@ -7,14 +7,11 @@ import SwitcherCore
 final class UpdateController {
     /// 启动后等一会儿再查，不和权限引导、窗口枚举抢启动时间。
     private static let launchDelay: Duration = .seconds(30)
-    /// 菜单栏 App 常常一开几周：每小时判断一次「距上次成功检查是否满 6 小时」（见 `UpdateSchedule`）。
-    /// 失败不记检查时间，所以出错后约一小时会再试。
-    private static let recheckDelay: Duration = .seconds(60 * 60)
+    /// 菜单栏 App 常常一开几周：每隔 6 小时再判断一次「距上次成功检查是否满 24 小时」。
+    private static let recheckDelay: Duration = .seconds(6 * 60 * 60)
 
     private let checker: UpdateChecker
     private let preparer: UpdatePackagePreparer
-    /// 只换界面的签名包（nsh 界面）：App 已是最新时静默更新。
-    private let uiUpdater: UIPackageUpdater
     private let bundleURL: URL
     private let bundleIdentifier: String?
     private let installedVersionCode: Int?
@@ -31,7 +28,6 @@ final class UpdateController {
         let fetcher = URLSessionUpdateFetcher()
         checker = UpdateChecker(fetcher: fetcher, userAgent: userAgent)
         preparer = UpdatePackagePreparer(downloader: fetcher, userAgent: userAgent)
-        uiUpdater = UIPackageUpdater(downloader: fetcher, userAgent: userAgent)
         bundleURL = bundle.bundleURL
         bundleIdentifier = bundle.bundleIdentifier
         installedVersionCode = UpdateVersion.code(fromBundleVersion: info?["CFBundleVersion"] as? String)
@@ -44,19 +40,17 @@ final class UpdateController {
         automaticTask?.cancel()
         automaticTask = Task { [weak self] in
             try? await Task.sleep(for: Self.launchDelay)
-            var trigger = UpdateSchedule.Trigger.launch
             while !Task.isCancelled {
                 guard let self else { break }
-                await self.automaticCheckIfDue(trigger)
-                trigger = .periodic
+                await self.automaticCheckIfDue()
                 try? await Task.sleep(for: Self.recheckDelay)
             }
         }
     }
 
     /// 失败静默；只有发现用户没见过的新版才弹一次。
-    private func automaticCheckIfDue(_ trigger: UpdateSchedule.Trigger) async {
-        guard let installed = dueInstalledVersionForAutomaticCheck(trigger) else { return }
+    private func automaticCheckIfDue() async {
+        guard let installed = dueInstalledVersionForAutomaticCheck() else { return }
         busy = true
         let manifest = await automaticCheck(installed: installed)
         if let manifest,
@@ -68,9 +62,9 @@ final class UpdateController {
         if downloadTask == nil { busy = false }
     }
 
-    private func dueInstalledVersionForAutomaticCheck(_ trigger: UpdateSchedule.Trigger) -> Int? {
+    private func dueInstalledVersionForAutomaticCheck() -> Int? {
         guard Preferences.automaticallyCheckForUpdates, !busy,
-              UpdateSchedule.isDue(trigger, lastCheck: Preferences.lastUpdateCheck, now: Date()) else { return nil }
+              UpdateSchedule.isDue(lastCheck: Preferences.lastUpdateCheck, now: Date()) else { return nil }
         return installedVersionCode
     }
 
@@ -78,7 +72,6 @@ final class UpdateController {
     private func automaticCheck(installed: Int) async -> UpdateManifest? {
         guard case .success(let outcome) = await checker.check(installedVersionCode: installed) else { return nil }
         Preferences.lastUpdateCheck = Date()
-        considerUIPackage(outcome)
         guard case .updateAvailable(let manifest) = outcome else { return nil }
         return manifest
     }
@@ -99,40 +92,22 @@ final class UpdateController {
         progress.show(message: L10n.updateChecking)
         Task {
             let result = await checker.check(installedVersionCode: installed)
-            // App 已是最新时，顺带把界面更新做完（通常几秒），再一起告诉用户结果。
-            var uiOutcome: UIPackageUpdateOutcome?
-            if case .success(.upToDate(let manifest)) = result {
-                uiOutcome = await uiUpdater.update(manifest, appUpdateAvailable: false) { [progress] release in
-                    progress.show(message: L10n.updateDownloadingUI(release.version))
-                }
-            }
             progress.close()
-            handleManualResult(result, ui: uiOutcome)
+            handleManualResult(result)
             if downloadTask == nil { busy = false }
         }
     }
 
-    private func handleManualResult(_ result: Result<UpdateCheckOutcome, UpdateCheckError>, ui: UIPackageUpdateOutcome?) {
+    private func handleManualResult(_ result: Result<UpdateCheckOutcome, UpdateCheckError>) {
         switch result {
         case .success(.upToDate):
             Preferences.lastUpdateCheck = Date()
-            let message = [L10n.updateUpToDateMessage(installedVersionName), ui.flatMap { UIUpdateMessages.text(for: $0) }]
-                .compactMap { $0 }
-                .joined(separator: "\n\n")
-            showAlert(L10n.updateUpToDateTitle, message, style: .informational)
+            showAlert(L10n.updateUpToDateTitle, L10n.updateUpToDateMessage(installedVersionName), style: .informational)
         case .success(.updateAvailable(let manifest)):
             Preferences.lastUpdateCheck = Date()
             presentOffer(manifest)
         case .failure(let error):
             showAlert(L10n.updateFailedTitle, UpdateMessages.text(for: error), style: .warning)
-        }
-    }
-
-    /// App 已是最新时，看看 `latest.json` 里有没有更新的界面包（静默，不弹窗）。
-    private func considerUIPackage(_ outcome: UpdateCheckOutcome) {
-        switch outcome {
-        case .upToDate(let manifest): uiUpdater.consider(manifest, appUpdateAvailable: false)
-        case .updateAvailable(let manifest): uiUpdater.consider(manifest, appUpdateAvailable: true)
         }
     }
 
@@ -317,26 +292,6 @@ enum UpdateMessages {
         case .unzipFailed, .appNotFound: return L10n.updateErrorUnzip
         case .versionMismatch: return L10n.updateErrorVersionMismatch
         case .fileSystem: return L10n.updateErrorFileSystem
-        }
-    }
-}
-
-/// 手动「检查更新…」时，界面包这一项的结果说明（附在「已是最新」后面）。没用 nsh 界面时不说。
-@MainActor
-enum UIUpdateMessages {
-    static func text(for outcome: UIPackageUpdateOutcome) -> String? {
-        switch outcome {
-        case .notUsed:
-            return nil
-        case .installed(let version) where UIRuntimeStatus.loadedSource == .development:
-            // Debug 版优先用开发目录：签名包装好了，但面板不会换。
-            return L10n.updateUIInstalledButDevelopment(version.version, version.build)
-        case .installed(let version):
-            return L10n.updateUIInstalled(version.version, version.build)
-        case .failed(let release, let reason):
-            return L10n.updateUIFailed(release.version, reason)
-        case .upToDate:
-            return UIRuntimeStatus.loadedVersion.map { L10n.updateUIUpToDate($0.version, $0.build) }
         }
     }
 }

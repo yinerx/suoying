@@ -1,4 +1,5 @@
 import AppKit
+import Charts
 import SwiftUI
 import SwitcherCore
 import UniformTypeIdentifiers

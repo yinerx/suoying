@@ -14,6 +14,7 @@ enum ForegroundEvent {
 
 /// 监听 `NSWorkspace` 的公开通知：前台 App 变化、系统休眠 / 唤醒、屏幕休眠 / 唤醒、用户会话切换。
 /// 只取 bundle id 与显示名，不读窗口标题或内容。
+/// 由 `StatsRecorder` 持有，与 App 同生命周期，不需要在 deinit 里移除观察者（避免在非隔离的 deinit 里访问主线程属性）。
 @MainActor
 final class ForegroundObserver {
     private var observers: [NSObjectProtocol] = []
@@ -43,11 +44,6 @@ final class ForegroundObserver {
         }
     }
 
-    deinit {
-        let center = NSWorkspace.shared.notificationCenter
-        for observer in observers { center.removeObserver(observer) }
-    }
-
     /// 当前的前台 App。
     static var frontmostApp: AppRef? {
         NSWorkspace.shared.frontmostApplication.map(ref)
@@ -61,8 +57,8 @@ final class ForegroundObserver {
     /// 最后一次键盘、鼠标、触控板操作的时间（公开 API `CGEventSource.secondsSinceLastEventType`）。
     static func lastInput(now: Date) -> Date {
         // kCGAnyInputEventType = ~0：任意输入事件。
-        guard let any = CGEventType(rawValue: ~0) else { return now }
-        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
+        guard let anyInput = CGEventType(rawValue: ~0) else { return now }
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
         return now.addingTimeInterval(-max(0, idle))
     }
 }

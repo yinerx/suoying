@@ -92,15 +92,25 @@ public struct StatsReport: Equatable, Sendable {
         return best.map { (weekday: $0.0, hour: $0.1, count: $0.2) }
     }
 
+    /// 比较的字段与拆分前相同：周期、筛选、总数、排行、柱子、上期总数、热力图、触发 / 确认方式、App 对、来源去向。
     public static func == (lhs: StatsReport, rhs: StatsReport) -> Bool {
-        lhs.period == rhs.period && lhs.appFilter == rhs.appFilter && lhs.total == rhs.total
-            && lhs.apps == rhs.apps && lhs.buckets == rhs.buckets && lhs.previousTotal == rhs.previousTotal
-            && lhs.heat == rhs.heat && lhs.triggers == rhs.triggers && lhs.confirms == rhs.confirms
-            && lhs.pairs == rhs.pairs && lhs.sources == rhs.sources && lhs.destinations == rhs.destinations
+        lhs.sameTotals(as: rhs) && lhs.sameBreakdowns(as: rhs)
+    }
+
+    private func sameTotals(as other: StatsReport) -> Bool {
+        period == other.period && appFilter == other.appFilter && total == other.total
+            && apps == other.apps && buckets == other.buckets && previousTotal == other.previousTotal
+    }
+
+    private func sameBreakdowns(as other: StatsReport) -> Bool {
+        heat == other.heat && triggers == other.triggers && confirms == other.confirms
+            && pairs == other.pairs && sources == other.sources && destinations == other.destinations
     }
 }
 
 /// 把数据库里的行聚合成 `StatsReport`。纯函数。
+///
+/// 各部分拆在下面的小函数里（圈复杂度不超过 10），算法与拆分前一致。
 public enum StatsAggregator {
     public static func report(
         period: StatsPeriod,
@@ -112,119 +122,178 @@ public enum StatsAggregator {
         appFilter: String? = nil,
         topPairs: Int = 3
     ) -> StatsReport {
-        let calendar = period.calendar
         let cutoff = period.comparableCutoff(now: now)
-        let comparablePrevious = previousRows.filter { row in
-            guard let cutoff else { return true }
-            if row.day < cutoff.dayKey { return true }
-            return row.day == cutoff.dayKey && row.hour <= cutoff.hour
+        let comparablePrevious = comparableRows(previousRows, cutoff: cutoff)
+        let grandTotal = sum(rows)
+        let selected = filtered(rows, appFilter)
+        let previousSelected = filtered(comparablePrevious, appFilter)
+        var distribution = Distribution(period: period)
+        for row in selected { distribution.add(row) }
+        let flows = Flows(pairs: pairs, appFilter: appFilter, names: names)
+
+        return StatsReport(
+            period: period,
+            generatedAt: now,
+            appFilter: appFilter,
+            total: sum(selected),
+            sameAppCount: distribution.sameApp,
+            elapsedDays: period.elapsedDays(now: now),
+            previousTotal: sum(previousSelected),
+            previousIsPartial: cutoff != nil,
+            apps: ranking(rows: rows, previous: comparablePrevious, grandTotal: grandTotal, names: names),
+            buckets: distribution.buckets,
+            hours: distribution.hours,
+            heat: distribution.heat,
+            triggers: distribution.triggers,
+            confirms: distribution.confirms,
+            pairs: Array(flows.pairs.prefix(topPairs)),
+            sources: Array(flows.sources.prefix(3)),
+            destinations: Array(flows.destinations.prefix(3)),
+            grandTotal: grandTotal
+        )
+    }
+
+    // MARK: 拆出来的各部分
+
+    /// 当前周期没过完时，上一周期只取同期（截到对应那一天的当前小时，含）。
+    static func comparableRows(_ rows: [HourlyRow], cutoff: (dayKey: Int, hour: Int)?) -> [HourlyRow] {
+        guard let cutoff else { return rows }
+        return rows.filter { row in
+            row.day < cutoff.dayKey || (row.day == cutoff.dayKey && row.hour <= cutoff.hour)
         }
-        let grandTotal = rows.reduce(0) { $0 + $1.count }
-        let selected = appFilter.map { id in rows.filter { $0.bundleID == id } } ?? rows
-        let previousSelected = appFilter.map { id in comparablePrevious.filter { $0.bundleID == id } } ?? comparablePrevious
+    }
 
-        func name(_ id: String) -> String { names[id].flatMap { $0.isEmpty ? nil : $0 } ?? id }
+    static func filtered(_ rows: [HourlyRow], _ appFilter: String?) -> [HourlyRow] {
+        appFilter.map { id in rows.filter { $0.bundleID == id } } ?? rows
+    }
 
-        // 排行
-        var perApp: [String: Int] = [:]
-        for row in rows { perApp[row.bundleID, default: 0] += row.count }
-        var previousPerApp: [String: Int] = [:]
-        for row in comparablePrevious { previousPerApp[row.bundleID, default: 0] += row.count }
-        let apps = perApp.map { id, count in
+    static func sum(_ rows: [HourlyRow]) -> Int {
+        rows.reduce(0) { $0 + $1.count }
+    }
+
+    static func perApp(_ rows: [HourlyRow]) -> [String: Int] {
+        var totals: [String: Int] = [:]
+        for row in rows { totals[row.bundleID, default: 0] += row.count }
+        return totals
+    }
+
+    /// 排行：全部 App（不受 appFilter 影响），按次数降序、同数按名称。
+    static func ranking(rows: [HourlyRow], previous: [HourlyRow], grandTotal: Int, names: [String: String]) -> [AppCount] {
+        let previousPerApp = perApp(previous)
+        return perApp(rows).map { id, count in
             AppCount(
-                bundleID: id, name: name(id), count: count,
+                bundleID: id, name: StatsNames.display(id, names), count: count,
                 share: grandTotal > 0 ? Double(count) / Double(grandTotal) : 0,
                 previousCount: previousPerApp[id] ?? 0
             )
         }
-        .sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
+        .sorted(by: countThenName)
+    }
 
-        // 柱子
-        let dayStarts = period.days
-        var bucketTotals = Array(repeating: 0, count: period.bucketCount)
-        var bucketApps = Array(repeating: [String: Int](), count: period.bucketCount)
+    static func countThenName(_ lhs: AppCount, _ rhs: AppCount) -> Bool {
+        lhs.count != rhs.count ? lhs.count > rhs.count : lhs.name < rhs.name
+    }
+
+    /// 柱子、每小时合计、热力图、触发 / 确认方式、同应用切窗次数。
+    struct Distribution {
+        let period: StatsPeriod
+        var bucketTotals: [Int]
+        var bucketApps: [[String: Int]]
         var hours = Array(repeating: 0, count: 24)
         var heat = Array(repeating: Array(repeating: 0, count: 24), count: 7)
         var triggers: [SwitchTrigger: Int] = [:]
         var confirms: [SwitchConfirm: Int] = [:]
         var sameApp = 0
-        var weekdayCache: [Int: Int] = [:]
-        for row in selected {
+        private var weekdayCache: [Int: Int] = [:]
+
+        init(period: StatsPeriod) {
+            self.period = period
+            bucketTotals = Array(repeating: 0, count: period.bucketCount)
+            bucketApps = Array(repeating: [String: Int](), count: period.bucketCount)
+        }
+
+        mutating func add(_ row: HourlyRow) {
             if let index = period.bucket(day: row.day, hour: row.hour), index < bucketTotals.count {
                 bucketTotals[index] += row.count
                 bucketApps[index][row.bundleID, default: 0] += row.count
             }
             if (0..<24).contains(row.hour) {
                 hours[row.hour] += row.count
-                let weekday: Int
-                if let cached = weekdayCache[row.day] {
-                    weekday = cached
-                } else {
-                    let date = DayKey.date(row.day, calendar: calendar) ?? period.start
-                    weekday = (calendar.component(.weekday, from: date) + 5) % 7
-                    weekdayCache[row.day] = weekday
-                }
-                heat[weekday][row.hour] += row.count
+                heat[weekday(of: row.day)][row.hour] += row.count
             }
             triggers[row.trigger, default: 0] += row.count
             confirms[row.confirm, default: 0] += row.count
             if row.sameApp { sameApp += row.count }
         }
-        let buckets: [StatsBucket] = (0..<period.bucketCount).map { index in
-            let start: Date
-            if period.kind == .day {
-                start = calendar.date(byAdding: .hour, value: index, to: period.start) ?? period.start
-            } else {
-                start = dayStarts[index]
-            }
-            return StatsBucket(index: index, start: start, total: bucketTotals[index], perApp: bucketApps[index])
+
+        /// 0 = 周一。
+        private mutating func weekday(of day: Int) -> Int {
+            if let cached = weekdayCache[day] { return cached }
+            let calendar = period.calendar
+            let date = DayKey.date(day, calendar: calendar) ?? period.start
+            let weekday = (calendar.component(.weekday, from: date) + 5) % 7
+            weekdayCache[day] = weekday
+            return weekday
         }
 
-        // 最常往返（不分方向，排除同应用）
-        var pairTotals: [String: (String, String, Int)] = [:]
-        var sourceTotals: [String: Int] = [:]
-        var destinationTotals: [String: Int] = [:]
-        for pair in pairs where pair.fromBundleID != pair.toBundleID {
-            let a = min(pair.fromBundleID, pair.toBundleID)
-            let b = max(pair.fromBundleID, pair.toBundleID)
-            let key = a + "|" + b
-            let current = pairTotals[key]?.2 ?? 0
-            pairTotals[key] = (a, b, current + pair.count)
-            if let appFilter {
+        var buckets: [StatsBucket] {
+            let dayStarts = period.days
+            return (0..<period.bucketCount).map { index in
+                StatsBucket(index: index, start: bucketStart(index, dayStarts: dayStarts),
+                            total: bucketTotals[index], perApp: bucketApps[index])
+            }
+        }
+
+        private func bucketStart(_ index: Int, dayStarts: [Date]) -> Date {
+            guard period.kind == .day else { return dayStarts[index] }
+            return period.calendar.date(byAdding: .hour, value: index, to: period.start) ?? period.start
+        }
+    }
+
+    /// 最常往返（不分方向，排除同应用）；只看某个 App 时还有它的来源与去向。
+    struct Flows {
+        private(set) var pairs: [PairCount] = []
+        private(set) var sources: [AppCount] = []
+        private(set) var destinations: [AppCount] = []
+
+        init(pairs rows: [PairRow], appFilter: String?, names: [String: String]) {
+            var pairTotals: [String: (String, String, Int)] = [:]
+            var sourceTotals: [String: Int] = [:]
+            var destinationTotals: [String: Int] = [:]
+            for pair in rows where pair.fromBundleID != pair.toBundleID {
+                let a = min(pair.fromBundleID, pair.toBundleID)
+                let b = max(pair.fromBundleID, pair.toBundleID)
+                let key = a + "|" + b
+                pairTotals[key] = (a, b, (pairTotals[key]?.2 ?? 0) + pair.count)
+                guard let appFilter else { continue }
                 if pair.toBundleID == appFilter { sourceTotals[pair.fromBundleID, default: 0] += pair.count }
                 if pair.fromBundleID == appFilter { destinationTotals[pair.toBundleID, default: 0] += pair.count }
             }
-        }
-        let pairCounts = pairTotals.values
-            .filter { appFilter == nil || $0.0 == appFilter || $0.1 == appFilter }
-            .map { PairCount(first: AppRef(bundleID: $0.0, name: name($0.0)), second: AppRef(bundleID: $0.1, name: name($0.1)), count: $0.2) }
-            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.id < $1.id }
-        func ranked(_ totals: [String: Int]) -> [AppCount] {
-            let sum = totals.values.reduce(0, +)
-            return totals.map { AppCount(bundleID: $0.key, name: name($0.key), count: $0.value, share: sum > 0 ? Double($0.value) / Double(sum) : 0, previousCount: nil) }
-                .sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
+            pairs = Self.pairCounts(pairTotals, appFilter: appFilter, names: names)
+            sources = Self.ranked(sourceTotals, names: names)
+            destinations = Self.ranked(destinationTotals, names: names)
         }
 
-        return StatsReport(
-            period: period,
-            generatedAt: now,
-            appFilter: appFilter,
-            total: selected.reduce(0) { $0 + $1.count },
-            sameAppCount: sameApp,
-            elapsedDays: period.elapsedDays(now: now),
-            previousTotal: previousSelected.reduce(0) { $0 + $1.count },
-            previousIsPartial: cutoff != nil,
-            apps: apps,
-            buckets: buckets,
-            hours: hours,
-            heat: heat,
-            triggers: triggers,
-            confirms: confirms,
-            pairs: Array(pairCounts.prefix(topPairs)),
-            sources: Array(ranked(sourceTotals).prefix(3)),
-            destinations: Array(ranked(destinationTotals).prefix(3)),
-            grandTotal: grandTotal
-        )
+        private static func pairCounts(
+            _ totals: [String: (String, String, Int)], appFilter: String?, names: [String: String]
+        ) -> [PairCount] {
+            totals.values
+                .filter { appFilter == nil || $0.0 == appFilter || $0.1 == appFilter }
+                .map { PairCount(
+                    first: AppRef(bundleID: $0.0, name: StatsNames.display($0.0, names)),
+                    second: AppRef(bundleID: $0.1, name: StatsNames.display($0.1, names)), count: $0.2
+                ) }
+                .sorted { $0.count != $1.count ? $0.count > $1.count : $0.id < $1.id }
+        }
+
+        private static func ranked(_ totals: [String: Int], names: [String: String]) -> [AppCount] {
+            let sum = totals.values.reduce(0, +)
+            return totals.map {
+                AppCount(bundleID: $0.key, name: StatsNames.display($0.key, names), count: $0.value,
+                         share: sum > 0 ? Double($0.value) / Double(sum) : 0, previousCount: nil)
+            }
+            .sorted(by: StatsAggregator.countThenName)
+        }
     }
 }
 

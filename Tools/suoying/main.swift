@@ -97,15 +97,20 @@ func style(_ text: String, _ code: String) -> String {
 func bold(_ text: String) -> String { style(text, "1") }
 func dim(_ text: String) -> String { style(text, "2") }
 
+/// 不占列宽的字符：零宽空格、组合附加符号、变体选择符。
+let zeroWidthRanges: [ClosedRange<UInt32>] = [0x200B...0x200B, 0x0300...0x036F, 0xFE0F...0xFE0F]
+/// 占 2 列的字符：中日韩字符、全角符号、emoji。
+let wideRanges: [ClosedRange<UInt32>] = [
+    0x1100...0x115F, 0x2E80...0xA4CF, 0xAC00...0xD7A3, 0xF900...0xFAFF, 0xFE30...0xFE4F,
+    0xFF00...0xFF60, 0xFFE0...0xFFE6, 0x1F300...0x1FAFF, 0x20000...0x3FFFD,
+]
+
 /// 终端显示宽度：中日韩字符与全角符号算 2 列。
 func displayWidth(_ text: String) -> Int {
     text.unicodeScalars.reduce(0) { width, scalar in
         let v = scalar.value
-        if v == 0x200B || (0x0300...0x036F).contains(v) || v == 0xFE0F { return width }
-        let wide = (0x1100...0x115F).contains(v) || (0x2E80...0xA4CF).contains(v) || (0xAC00...0xD7A3).contains(v)
-            || (0xF900...0xFAFF).contains(v) || (0xFE30...0xFE4F).contains(v) || (0xFF00...0xFF60).contains(v)
-            || (0xFFE0...0xFFE6).contains(v) || (0x1F300...0x1FAFF).contains(v) || (0x20000...0x3FFFD).contains(v)
-        return width + (wide ? 2 : 1)
+        if zeroWidthRanges.contains(where: { $0.contains(v) }) { return width }
+        return width + (wideRanges.contains(where: { $0.contains(v) }) ? 2 : 1)
     }
 }
 
@@ -251,8 +256,8 @@ func runStats(_ options: Options) {
     }
     let period = parsePeriod(options)!
     let by = options.value("--by") ?? "app"
-    guard ["app", "trigger", "confirm", "hour", "day"].contains(by) else {
-        fail(CLIError(exit: .usage, code: "invalid_argument", message: "--by 只能是 app、trigger、confirm、hour、day，收到：\(by)"))
+    guard ["app", "trigger", "confirm", "hour", "day", "pairs", "dwell"].contains(by) else {
+        fail(CLIError(exit: .usage, code: "invalid_argument", message: "--by 只能是 app、trigger、confirm、hour、day、pairs、dwell，收到：\(by)"))
     }
     let top = parseTop(options, default: 10)
     let store = openStore()
@@ -270,84 +275,156 @@ func runStats(_ options: Options) {
         }
     }
     let pauses = (try? store.pauseRanges()) ?? []
+    let extras = loadExtras(store: store, period: period, app: app)
     if jsonMode {
-        writeOut(StatsExport.json(report, top: top, compare: options.has("--compare"), pausedRanges: pauses).render(pretty: true))
+        writeOut(StatsExport.json(
+            report, top: top, compare: options.has("--compare"), pausedRanges: pauses,
+            pairGroups: extras.pairGroups, dwell: extras.dwell
+        ).render(pretty: true))
         return
     }
-    printStatsTable(report, by: by, top: top, compare: options.has("--compare"), pauses: pauses)
+    printStatsTable(report, by: by, top: top, compare: options.has("--compare"), pauses: pauses, extras: extras)
 }
 
-func printStatsTable(_ report: StatsReport, by: String, top: Int?, compare: Bool, pauses: [StatsStore.PauseRange]) {
-    var lines: [String] = []
+/// 统计页 ①、② 的数据：分方向的 App 对（前 10 组）与停留时长。加 `--app` 时只保留含这个 App 的。
+struct StatsExtras {
+    var pairGroups: [PairGroup]
+    var dwell: [AppDwell]
+}
+
+func loadExtras(store: StatsStore, period: StatsPeriod, app: String?) -> StatsExtras {
+    do {
+        var groups = try StatsQuery.pairGroups(store: store, period: period)
+        var dwell = try StatsQuery.dwell(store: store, period: period)
+        if let app {
+            groups = groups.filter { group in group.rows.contains { $0.from.bundleID == app } }
+            dwell = dwell.filter { $0.bundleID == app }
+        }
+        return StatsExtras(pairGroups: Array(groups.prefix(10)), dwell: dwell)
+    } catch {
+        fail(CLIError(exit: .database, code: "database_unreadable", message: String(describing: error)))
+    }
+}
+
+func printStatsTable(_ report: StatsReport, by: String, top: Int?, compare: Bool, pauses: [StatsStore.PauseRange], extras: StatsExtras) {
+    var lines = statsHeader(report, pauses: pauses)
+    switch by {
+    case "trigger": lines.append(triggerTable(report))
+    case "confirm": lines.append(confirmTable(report))
+    case "hour": lines.append(hourTable(report))
+    case "day": lines.append(dayTable(report))
+    case "pairs": lines.append(pairsTable(extras.pairGroups))
+    case "dwell": lines.append(dwellTable(extras.dwell))
+    default: lines += appTables(report, top: top, compare: compare)
+    }
+    writeOut(lines.joined(separator: "\n"))
+}
+
+func statsHeader(_ report: StatsReport, pauses: [StatsStore.PauseRange]) -> [String] {
     let title = report.appFilter.map { id in "\(report.apps.first { $0.bundleID == id }?.name ?? id) 的切换统计" } ?? "梭影切换统计"
-    lines.append(bold(title) + "  " + dim(periodLabel(report.period)))
+    var lines = [bold(title) + "  " + dim(periodLabel(report.period))]
     let previous = Formatters.previousName(report.period.kind) + (report.previousIsPartial ? "同期" : "")
     lines.append("总切换 \(bold(formatCount(report.total))) 次 · 日均 \(String(format: "%.1f", report.dailyAverage)) · 较\(previous) \(changeText(report.change))（\(formatCount(report.previousTotal)) 次）· 同应用切窗 \(formatCount(report.sameAppCount)) 次")
     if pauses.contains(where: { $0.end == nil }) {
         lines.append(style("⏸ 统计当前已暂停", "33"))
     }
     lines.append("")
-    switch by {
-    case "trigger":
-        lines.append(table(["触发方式", "次数", "占比"], SwitchTrigger.allCases.map { t in
-            let count = report.triggers[t] ?? 0
-            return [t.label, formatCount(count), percent(report.total > 0 ? Double(count) / Double(report.total) : 0)]
-        }, rightAligned: [1, 2]))
-    case "confirm":
-        lines.append(table(["确认方式", "次数", "占比"], SwitchConfirm.allCases.map { c in
-            let count = report.confirms[c] ?? 0
-            return [c.label, formatCount(count), percent(report.total > 0 ? Double(count) / Double(report.total) : 0)]
-        }, rightAligned: [1, 2]))
-    case "hour":
-        let maxValue = max(report.hours.max() ?? 0, 1)
-        lines.append(table(["时段", "次数", ""], report.hours.enumerated().map { hour, count in
-            [String(format: "%02d:00", hour), formatCount(count), String(repeating: "▇", count: Int((Double(count) / Double(maxValue) * 30).rounded()))]
-        }, rightAligned: [1]))
-    case "day":
-        let maxValue = max(report.buckets.map(\.total).max() ?? 0, 1)
-        let rows: [[String]]
-        if report.period.kind == .day {
-            rows = [[StatsExport.dayString(report.period.start, calendar: calendar), formatCount(report.total), ""]]
-        } else {
-            rows = report.buckets.map { bucket in
-                ["\(StatsExport.dayString(bucket.start, calendar: calendar)) \(Formatters.weekday(bucket.start, calendar: calendar))",
-                 formatCount(bucket.total), String(repeating: "▇", count: Int((Double(bucket.total) / Double(maxValue) * 30).rounded()))]
-            }
-        }
-        lines.append(table(["日期", "次数", ""], rows, rightAligned: [1]))
-    default:
-        if report.appFilter != nil {
-            lines.append(table(["从哪里切来", "次数", "占比"], report.sources.map { [truncate($0.name, 28), formatCount($0.count), percent($0.share)] }, rightAligned: [1, 2]))
-            lines.append("")
-            lines.append(table(["切走之后去哪", "次数", "占比"], report.destinations.map { [truncate($0.name, 28), formatCount($0.count), percent($0.share)] }, rightAligned: [1, 2]))
-        } else {
-            let apps = top.map { Array(report.apps.prefix($0)) } ?? report.apps
-            var header = ["#", "App", "Bundle ID", "次数", "占比"]
-            if compare { header += ["上期", "涨跌"] }
-            let rows: [[String]] = apps.enumerated().map { index, app in
-                var row = [String(index + 1), truncate(app.name, 24), truncate(app.bundleID, 34), formatCount(app.count), percent(app.share)]
-                if compare { row += [app.previousCount.map(formatCount) ?? "–", changeText(app.change)] }
-                return row
-            }
-            if rows.isEmpty {
-                lines.append(dim("这个周期还没有通过梭影的切换。"))
-            } else {
-                lines.append(table(header, rows, rightAligned: compare ? [0, 3, 4, 5, 6] : [0, 3, 4]))
-                if report.apps.count > apps.count {
-                    let rest = report.apps.dropFirst(apps.count)
-                    lines.append(dim("其他 \(rest.count) 个 App，共 \(formatCount(rest.reduce(0) { $0 + $1.count })) 次"))
-                }
-            }
-            if let pair = report.pairs.first {
-                lines.append("")
-                lines.append("最常往返：\(pair.first.name) ⇄ \(pair.second.name)，共 \(formatCount(pair.count)) 次")
-            }
-            if let peak = report.peak {
-                lines.append("最忙时段：\(Formatters.weekdayNames[peak.weekday]) \(peak.hour):00 至 \(peak.hour + 1):00（\(formatCount(peak.count)) 次）")
-            }
-        }
+    return lines
+}
+
+func shareText(_ count: Int, of total: Int) -> String {
+    percent(total > 0 ? Double(count) / Double(total) : 0)
+}
+
+func barText(_ value: Int, max maxValue: Int) -> String {
+    String(repeating: "▇", count: Int((Double(value) / Double(max(maxValue, 1)) * 30).rounded()))
+}
+
+func triggerTable(_ report: StatsReport) -> String {
+    table(["触发方式", "次数", "占比"], SwitchTrigger.allCases.map { t in
+        let count = report.triggers[t] ?? 0
+        return [t.label, formatCount(count), shareText(count, of: report.total)]
+    }, rightAligned: [1, 2])
+}
+
+func confirmTable(_ report: StatsReport) -> String {
+    table(["确认方式", "次数", "占比"], SwitchConfirm.allCases.map { c in
+        let count = report.confirms[c] ?? 0
+        return [c.label, formatCount(count), shareText(count, of: report.total)]
+    }, rightAligned: [1, 2])
+}
+
+func hourTable(_ report: StatsReport) -> String {
+    let maxValue = report.hours.max() ?? 0
+    return table(["时段", "次数", ""], report.hours.enumerated().map { hour, count in
+        [String(format: "%02d:00", hour), formatCount(count), barText(count, max: maxValue)]
+    }, rightAligned: [1])
+}
+
+func dayTable(_ report: StatsReport) -> String {
+    guard report.period.kind != .day else {
+        return table(["日期", "次数", ""], [[StatsExport.dayString(report.period.start, calendar: calendar), formatCount(report.total), ""]], rightAligned: [1])
     }
-    writeOut(lines.joined(separator: "\n"))
+    let maxValue = report.buckets.map(\.total).max() ?? 0
+    let rows = report.buckets.map { bucket in
+        ["\(StatsExport.dayString(bucket.start, calendar: calendar)) \(Formatters.weekday(bucket.start, calendar: calendar))",
+         formatCount(bucket.total), barText(bucket.total, max: maxValue)]
+    }
+    return table(["日期", "次数", ""], rows, rightAligned: [1])
+}
+
+/// 分方向的 App 对：每对两行，各自计数，不合计。
+func pairsTable(_ groups: [PairGroup]) -> String {
+    guard !groups.isEmpty else { return dim("这个周期还没有通过梭影在两个 App 之间切换。") }
+    let rows = groups.flatMap { group in
+        group.rows.map { [truncate($0.from.name, 20), "→", truncate($0.to.name, 20), formatCount($0.count)] }
+    }
+    return table(["来源", "", "目标", "次数"], rows, rightAligned: [3])
+}
+
+/// 每个 App 的停留时长（所有前台切换，不只经梭影）。
+func dwellTable(_ dwell: [AppDwell]) -> String {
+    guard !dwell.isEmpty else { return dim("这个周期还没有停留时长记录。") }
+    let rows = dwell.map { [truncate($0.name, 24), truncate($0.bundleID, 34), DwellFormat.text(milliseconds: $0.milliseconds)] }
+    return table(["App", "Bundle ID", "停留时长"], rows, rightAligned: [2])
+        + "\n" + dim("停留时长包括所有切到前台的方式，不只经梭影；休眠、锁屏、无操作满 5 分钟、暂停记录期间不计。")
+}
+
+func appTables(_ report: StatsReport, top: Int?, compare: Bool) -> [String] {
+    if report.appFilter != nil {
+        return [
+            table(["从哪里切来", "次数", "占比"], report.sources.map { [truncate($0.name, 28), formatCount($0.count), percent($0.share)] }, rightAligned: [1, 2]),
+            "",
+            table(["切走之后去哪", "次数", "占比"], report.destinations.map { [truncate($0.name, 28), formatCount($0.count), percent($0.share)] }, rightAligned: [1, 2]),
+        ]
+    }
+    var lines = appRanking(report, top: top, compare: compare)
+    if let pair = report.pairs.first {
+        lines.append("")
+        lines.append("最常往返：\(pair.first.name) ⇄ \(pair.second.name)，共 \(formatCount(pair.count)) 次")
+    }
+    if let peak = report.peak {
+        lines.append("最忙时段：\(Formatters.weekdayNames[peak.weekday]) \(peak.hour):00 至 \(peak.hour + 1):00（\(formatCount(peak.count)) 次）")
+    }
+    return lines
+}
+
+func appRanking(_ report: StatsReport, top: Int?, compare: Bool) -> [String] {
+    let apps = top.map { Array(report.apps.prefix($0)) } ?? report.apps
+    guard !apps.isEmpty else { return [dim("这个周期还没有通过梭影的切换。")] }
+    var header = ["#", "App", "Bundle ID", "次数", "占比"]
+    if compare { header += ["上期", "涨跌"] }
+    let rows: [[String]] = apps.enumerated().map { index, app in
+        var row = [String(index + 1), truncate(app.name, 24), truncate(app.bundleID, 34), formatCount(app.count), percent(app.share)]
+        if compare { row += [app.previousCount.map(formatCount) ?? "–", changeText(app.change)] }
+        return row
+    }
+    var lines = [table(header, rows, rightAligned: compare ? [0, 3, 4, 5, 6] : [0, 3, 4])]
+    if report.apps.count > apps.count {
+        let rest = report.apps.dropFirst(apps.count)
+        lines.append(dim("其他 \(rest.count) 个 App，共 \(formatCount(rest.reduce(0) { $0 + $1.count })) 次"))
+    }
+    return lines
 }
 
 func runExport(_ options: Options) {
@@ -356,28 +433,51 @@ func runExport(_ options: Options) {
         fail(CLIError(exit: .usage, code: "invalid_argument", message: "--format 只能是 csv 或 json，收到：\(format)"))
     }
     let kind = options.value("--kind") ?? "detail"
-    guard ["detail", "summary"].contains(kind) else {
-        fail(CLIError(exit: .usage, code: "invalid_argument", message: "--kind 只能是 detail 或 summary，收到：\(kind)"))
+    guard ["detail", "summary", "dwell"].contains(kind) else {
+        fail(CLIError(exit: .usage, code: "invalid_argument", message: "--kind 只能是 detail、summary 或 dwell，收到：\(kind)"))
     }
     let period = parsePeriod(options)!
     let store = openStore()
     let app = options.value("--app")
     let text: String
     do {
-        if format == "json" {
-            let report = try StatsQuery.report(store: store, period: period, now: now, appFilter: app)
-            text = StatsExport.json(report, top: nil, compare: true, pausedRanges: try store.pauseRanges()).render(pretty: true) + "\n"
-        } else if kind == "summary" {
-            text = StatsExport.summaryCSV(try StatsQuery.report(store: store, period: period, now: now))
-        } else {
-            var rows = try store.hourlyRows(fromDay: period.firstDayKey, toDay: period.lastDayKey)
-            if let app { rows = rows.filter { $0.bundleID == app } }
-            text = StatsExport.detailCSV(rows: rows, names: try store.appMeta().mapValues(\.name), calendar: calendar)
-        }
+        text = try format == "json"
+            ? exportJSON(store: store, period: period, app: app)
+            : exportCSV(store: store, period: period, app: app, kind: kind)
     } catch {
         fail(CLIError(exit: .database, code: "database_unreadable", message: String(describing: error)))
     }
-    if let output = options.value("--output") {
+    writeExport(text, output: options.value("--output"))
+}
+
+func exportJSON(store: StatsStore, period: StatsPeriod, app: String?) throws -> String {
+    let report = try StatsQuery.report(store: store, period: period, now: now, appFilter: app)
+    let extras = loadExtras(store: store, period: period, app: app)
+    return StatsExport.json(
+        report, top: nil, compare: true, pausedRanges: try store.pauseRanges(),
+        pairGroups: extras.pairGroups, dwell: extras.dwell
+    ).render(pretty: true) + "\n"
+}
+
+/// `detail`：切换明细；`summary`：每个 App 的合计；`dwell`：停留时长明细（日期、小时、App、停留秒数、切入次数）。
+func exportCSV(store: StatsStore, period: StatsPeriod, app: String?, kind: String) throws -> String {
+    let names = try store.appMeta().mapValues(\.name)
+    switch kind {
+    case "summary":
+        return StatsExport.summaryCSV(try StatsQuery.report(store: store, period: period, now: now))
+    case "dwell":
+        var rows = try store.dwellRows(fromDay: period.firstDayKey, toDay: period.lastDayKey)
+        if let app { rows = rows.filter { $0.bundleID == app } }
+        return StatsExport.dwellCSV(rows: rows, names: names, calendar: calendar)
+    default:
+        var rows = try store.hourlyRows(fromDay: period.firstDayKey, toDay: period.lastDayKey)
+        if let app { rows = rows.filter { $0.bundleID == app } }
+        return StatsExport.detailCSV(rows: rows, names: names, calendar: calendar)
+    }
+}
+
+func writeExport(_ text: String, output: String?) {
+    if let output {
         let url = URL(fileURLWithPath: (output as NSString).expandingTildeInPath)
         do {
             try text.data(using: .utf8)!.write(to: url, options: .atomic)
@@ -449,69 +549,100 @@ func runApps(_ options: Options) {
     }, rightAligned: [2, 3]))
 }
 
-func runStatus(_ options: Options) {
-    let url = StatsStore.defaultURL
-    let exists = FileManager.default.fileExists(atPath: url.path)
-    let running = NSRunningApplication.runningApplications(withBundleIdentifier: appBundleID).first
-    // 梭影在运行时报告正在运行的那一份（可能与命令行工具所在的 App 不是同一个版本），否则报告命令行工具所在的 App。
-    let info = running?.bundleURL.map { appInfo(contents: $0.appendingPathComponent("Contents")) } ?? enclosingAppInfo()
+/// `suoying status` 要报告的内容。
+struct StatusInfo {
+    var url = StatsStore.defaultURL
+    var exists = false
+    var running: NSRunningApplication?
+    var app: (version: String?, build: String?, appPath: String?) = (nil, nil, nil)
     var paused = false
     var pausedSince: Date?
     var range: (first: Int, last: Int)?
     var total = 0
     var schema: Int?
     var size: Int64 = 0
-    if exists, let store = try? StatsStore(url: url, mode: .readOnly) {
-        paused = ((try? store.setting("paused")) ?? nil) == "1"
-        pausedSince = ((try? store.pauseRanges()) ?? []).last { $0.end == nil }?.start
-        range = (try? store.dayRange()) ?? nil
-        total = (try? store.totalCount()) ?? 0
-        schema = ((try? store.setting("schema_version")) ?? nil).flatMap(Int.init)
-        for suffix in ["", "-wal"] {
-            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path + suffix)
-            size += (attrs?[.size] as? NSNumber)?.int64Value ?? 0
-        }
+    var excluded: [String] = []
+    var retention = 0
+}
+
+func collectStatus() -> StatusInfo {
+    var info = StatusInfo()
+    info.exists = FileManager.default.fileExists(atPath: info.url.path)
+    info.running = NSRunningApplication.runningApplications(withBundleIdentifier: appBundleID).first
+    // 梭影在运行时报告正在运行的那一份（可能与命令行工具所在的 App 不是同一个版本），否则报告命令行工具所在的 App。
+    info.app = info.running?.bundleURL.map { appInfo(contents: $0.appendingPathComponent("Contents")) } ?? enclosingAppInfo()
+    if info.exists, let store = try? StatsStore(url: info.url, mode: .readOnly) {
+        readDatabaseStatus(store, into: &info)
     }
     let defaults = UserDefaults(suiteName: appBundleID)
-    let excluded = defaults?.stringArray(forKey: "statsExcludedBundles") ?? []
-    let retention = defaults?.integer(forKey: "statsRetentionMonths") ?? 0
-    func day(_ key: Int) -> String { String(format: "%04d-%02d-%02d", key / 10000, (key / 100) % 100, key % 100) }
-    if jsonMode {
-        let json = JSONValue.object([
-            ("schema_version", .int(StatsExport.jsonSchemaVersion)),
-            ("generated_at", .string(StatsExport.timestamp(now, timeZone: calendar.timeZone))),
-            ("running", .bool(running != nil)),
-            ("pid", running.map { .int(Int($0.processIdentifier)) } ?? .null),
-            ("app_version", info.version.map(JSONValue.string) ?? .null),
-            ("app_build", info.build.map(JSONValue.string) ?? .null),
-            ("app_path", info.appPath.map(JSONValue.string) ?? .null),
-            ("database", .object([
-                ("path", .string(url.path)), ("exists", .bool(exists)), ("size_bytes", .int(Int(size))),
-                ("schema_version", schema.map(JSONValue.int) ?? .null),
-            ])),
-            ("recorded_range", range.map { .object([("first_day", .string(day($0.first))), ("last_day", .string(day($0.last)))]) } ?? .null),
-            ("total_all_time", .int(total)),
-            ("paused", .bool(paused)),
-            ("paused_since", pausedSince.map { .string(StatsExport.timestamp($0, timeZone: calendar.timeZone)) } ?? .null),
-            ("excluded_apps", .array(excluded.map(JSONValue.string))),
-            ("retention_months", retention > 0 ? .int(retention) : .null),
-            ("timezone", .string(calendar.timeZone.identifier)),
-        ])
-        writeOut(json.render(pretty: true))
-        return
+    info.excluded = defaults?.stringArray(forKey: "statsExcludedBundles") ?? []
+    info.retention = defaults?.integer(forKey: "statsRetentionMonths") ?? 0
+    return info
+}
+
+func readDatabaseStatus(_ store: StatsStore, into info: inout StatusInfo) {
+    info.paused = ((try? store.setting("paused")) ?? nil) == "1"
+    info.pausedSince = ((try? store.pauseRanges()) ?? []).last { $0.end == nil }?.start
+    info.range = (try? store.dayRange()) ?? nil
+    info.total = (try? store.totalCount()) ?? 0
+    info.schema = ((try? store.setting("schema_version")) ?? nil).flatMap(Int.init)
+    for suffix in ["", "-wal"] {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: info.url.path + suffix)
+        info.size += (attrs?[.size] as? NSNumber)?.int64Value ?? 0
     }
+}
+
+func dayText(_ key: Int) -> String { String(format: "%04d-%02d-%02d", key / 10000, (key / 100) % 100, key % 100) }
+
+func timeText(_ date: Date) -> String { StatsExport.timestamp(date, timeZone: calendar.timeZone) }
+
+func runStatus(_ options: Options) {
+    let info = collectStatus()
+    if jsonMode {
+        writeOut(statusJSON(info).render(pretty: true))
+    } else {
+        writeOut(statusTable(info))
+    }
+}
+
+func statusJSON(_ info: StatusInfo) -> JSONValue {
+    JSONValue.object([
+        ("schema_version", .int(StatsExport.jsonSchemaVersion)),
+        ("generated_at", .string(timeText(now))),
+        ("running", .bool(info.running != nil)),
+        ("pid", info.running.map { .int(Int($0.processIdentifier)) } ?? .null),
+        ("app_version", info.app.version.map(JSONValue.string) ?? .null),
+        ("app_build", info.app.build.map(JSONValue.string) ?? .null),
+        ("app_path", info.app.appPath.map(JSONValue.string) ?? .null),
+        ("database", .object([
+            ("path", .string(info.url.path)), ("exists", .bool(info.exists)), ("size_bytes", .int(Int(info.size))),
+            ("schema_version", info.schema.map(JSONValue.int) ?? .null),
+        ])),
+        ("recorded_range", info.range.map { .object([("first_day", .string(dayText($0.first))), ("last_day", .string(dayText($0.last)))]) } ?? .null),
+        ("total_all_time", .int(info.total)),
+        ("paused", .bool(info.paused)),
+        ("paused_since", info.pausedSince.map { .string(timeText($0)) } ?? .null),
+        ("excluded_apps", .array(info.excluded.map(JSONValue.string))),
+        ("retention_months", info.retention > 0 ? .int(info.retention) : .null),
+        ("timezone", .string(calendar.timeZone.identifier)),
+    ])
+}
+
+func statusTable(_ info: StatusInfo) -> String {
+    let path = info.url.path
+    let pausedText = style("已暂停", "33") + (info.pausedSince.map { dim("（自 \(timeText($0))）") } ?? "")
     let rows: [[String]] = [
-        ["梭影", running.map { style("运行中", "32") + dim("（pid \($0.processIdentifier)）") } ?? style("未运行", "33")],
-        ["版本", info.version.map { "\($0)（\(info.build ?? "–")）" } ?? "–"],
-        ["数据库", exists ? url.path : url.path + style("（不存在）", "33")],
-        ["大小", exists ? ByteCountFormatter.string(fromByteCount: size, countStyle: .file) : "–"],
-        ["记录范围", range.map { "\(day($0.first)) 至 \(day($0.last))" } ?? "暂无记录"],
-        ["累计切换", formatCount(total) + " 次"],
-        ["记录状态", paused ? style("已暂停", "33") + (pausedSince.map { dim("（自 \(StatsExport.timestamp($0, timeZone: calendar.timeZone))）") } ?? "") : "正在记录"],
-        ["排除的 App", excluded.isEmpty ? "无" : excluded.joined(separator: ", ")],
-        ["保留时长", retention > 0 ? "\(retention) 个月" : "永久"],
+        ["梭影", info.running.map { style("运行中", "32") + dim("（pid \($0.processIdentifier)）") } ?? style("未运行", "33")],
+        ["版本", info.app.version.map { "\($0)（\(info.app.build ?? "–")）" } ?? "–"],
+        ["数据库", info.exists ? path : path + style("（不存在）", "33")],
+        ["大小", info.exists ? ByteCountFormatter.string(fromByteCount: info.size, countStyle: .file) : "–"],
+        ["记录范围", info.range.map { "\(dayText($0.first)) 至 \(dayText($0.last))" } ?? "暂无记录"],
+        ["累计切换", formatCount(info.total) + " 次"],
+        ["记录状态", info.paused ? pausedText : "正在记录"],
+        ["排除的 App", info.excluded.isEmpty ? "无" : info.excluded.joined(separator: ", ")],
+        ["保留时长", info.retention > 0 ? "\(info.retention) 个月" : "永久"],
     ]
-    writeOut(rows.map { pad(dim($0[0]), useColor ? 10 + 8 : 10) + "  " + $0[1] }.joined(separator: "\n"))
+    return rows.map { pad(dim($0[0]), useColor ? 10 + 8 : 10) + "  " + $0[1] }.joined(separator: "\n")
 }
 
 // MARK: - 帮助
@@ -521,8 +652,8 @@ suoying：读取梭影（macOS 窗口切换器）的切换统计，只读、只�
 
 用法：
   suoying stats  [--period day|week|month] [--date YYYY-MM-DD] [--app BUNDLE_ID]
-                 [--top N] [--by app|trigger|confirm|hour|day] [--compare] [--json]
-  suoying stats export --format csv|json [--kind detail|summary] [--period ...] [--date ...]
+                 [--top N] [--by app|trigger|confirm|hour|day|pairs|dwell] [--compare] [--json]
+  suoying stats export --format csv|json [--kind detail|summary|dwell] [--period ...] [--date ...]
                  [--app BUNDLE_ID] [--output 文件]
   suoying apps   [--period day|week|month|all] [--date ...] [--json]
   suoying status [--json]
@@ -545,13 +676,16 @@ suoying stats：某个周期的切换统计。
   --date YYYY-MM-DD         周期里的任意一天，默认今天
   --app BUNDLE_ID           只看某个 App（来源、去向、时段）
   --top N                   列出前 N 个 App，默认 10
-  --by app|trigger|confirm|hour|day   终端表格按什么分组，默认 app（JSON 总是包含全部分组）
+  --by app|trigger|confirm|hour|day|pairs|dwell
+                            终端表格按什么分组，默认 app（JSON 总是包含全部分组）
+                            pairs：分方向的 App 对；dwell：每个 App 的停留时长
   --compare                 附带每个 App 上一周期的次数与涨跌
   --json                    强制输出 JSON
 
 示例：
   suoying stats
   suoying stats --period day --by hour
+  suoying stats --period week --by dwell
   suoying stats --period week --date 2026-11-30 --top 3 --json
 """
 
@@ -559,7 +693,9 @@ let exportHelp = """
 suoying stats export：导出数据。
 
   --format csv|json         默认 csv（UTF-8 带 BOM）
-  --kind detail|summary     CSV 内容：明细（日期、小时、App、触发、确认、次数）或汇总（App、次数、占比），默认 detail
+  --kind detail|summary|dwell
+                            CSV 内容：明细（日期、小时、App、触发、确认、次数）、汇总（App、次数、占比）
+                            或停留时长（日期、小时、App、停留秒数、切入次数），默认 detail
   --period / --date / --app 同 suoying stats
   --output 文件              写入文件；不给时输出到标准输出
 

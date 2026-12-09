@@ -45,21 +45,31 @@
   "busiest_day": { "date": "2026-12-03", "count": 133 },
   "peak_hour": { "weekday": 4, "hour": 10, "count": 58 },
   "top_pairs": [ { "apps": ["com.anysphere.sand", "com.google.Chrome"], "names": ["Grok Bot", "Google Chrome"], "count": 199 } ],
-  "paused_ranges": [ { "start": "…", "end": null } ]
+  "paused_ranges": [ { "start": "…", "end": null } ],
+  "directed_pairs": [
+    { "directions": [
+      { "from": "com.apple.dt.Xcode", "from_name": "Xcode", "to": "com.apple.Terminal", "to_name": "终端", "count": 214 },
+      { "from": "com.apple.Terminal", "from_name": "终端", "to": "com.apple.dt.Xcode", "to_name": "Xcode", "count": 198 }
+    ] }
+  ],
+  "dwell": [ { "bundle_id": "com.apple.dt.Xcode", "name": "Xcode", "seconds": 62160, "visits": 41 } ]
 }
 ```
 
 - `same_app`：同一 App 内切窗口（来源与目标是同一个 App）的次数，已含在 `total` 里。
 - `by_trigger.key`：`cmd_tab`、`cmd_shift_tab`、`cmd_backtick`。`by_confirm.key`：`release`（松开 ⌘）、`enter`（回车）、`mouse`（点击）。
-- `peak_hour.weekday`：1 为周一，7 为周日。`top_pairs` 不分方向，A→B 与 B→A 合计。
+- `peak_hour.weekday`：1 为周一，7 为周日。`top_pairs` 不分方向，A→B 与 B→A 合计（旧字段，保留兼容）。
+- `directed_pairs`：主窗口统计页「① 经常来回切换的 App」的数据，分方向、不合计。每组是同一对 App 的两个方向，次数较多的方向在前；某个方向没有切换时 `count` 为 0。组按「组内较大的那个方向」降序排列（一样时按两个方向的合计），最多 10 组。排除同一个 App 自己到自己。
+- `dwell`：每个 App 在前台的停留时长，按时长降序。`seconds` 是秒数（四舍五入），`visits` 是前台 App 变成它的次数。口径与其他字段不同：包括所有切到前台的方式（Dock、点击窗口、Spotlight、⌘H、关窗等），不只经梭影；系统休眠、屏幕休眠（含锁屏后熄屏）、切换到别的用户、无操作满 5 分钟（从最后一次操作起不计）、暂停记录期间、排除的 App 都不计。梭影的旧版本没有记录停留时长，升级之前的日子是空数组。
+- `directed_pairs` 与 `dwell` 是在 `schema_version` 1 上新增的字段，追加在末尾，已有字段的含义与顺序不变。
 - `--top N` 控制 `top_apps` 的条数（默认 10），`app_count` 是周期内出现过的 App 总数。加 `--compare` 时每个 App 多出 `previous_count`（上一周期同口径次数）与 `change`。`stats export --format json` 列出全部 App 并总是带对比字段。
-- `--by app|trigger|confirm|hour|day` 只影响表格模式下主表格的维度；JSON 始终包含全部维度。
-- 加 `--app BUNDLE_ID` 时多出 `app`（`bundle_id`、`name`），`top_apps` / `app_count` 换成 `share`（占全部切换的比例）、`from_apps`（从哪些 App 切来）、`to_apps`（切到它之后又去了哪），`top_pairs` 只保留含这个 App 的组合。
+- `--by app|trigger|confirm|hour|day|pairs|dwell` 只影响表格模式下主表格的维度；JSON 始终包含全部维度。`pairs` 是分方向的 App 对，`dwell` 是停留时长。
+- 加 `--app BUNDLE_ID` 时多出 `app`（`bundle_id`、`name`），`top_apps` / `app_count` 换成 `share`（占全部切换的比例）、`from_apps`（从哪些 App 切来）、`to_apps`（切到它之后又去了哪），`top_pairs`、`directed_pairs` 只保留含这个 App 的组合，`dwell` 只保留这个 App。
 
-## `suoying stats export --format csv|json [--kind detail|summary] [--output 文件]`
+## `suoying stats export --format csv|json [--kind detail|summary|dwell] [--output 文件]`
 
-- `json`：与 `stats --json` 相同。
-- `csv`：UTF-8 带 BOM、CRLF 换行，Excel 和 Numbers 直接打开。`detail`（默认）每行是「日期、小时、App、Bundle ID、触发方式、确认方式、同应用、次数」；`summary` 每行是一个 App 的合计与占比。
+- `json`：与 `stats --json` 相同（列出全部 App，带对比字段与 `directed_pairs`、`dwell`）。
+- `csv`：UTF-8 带 BOM、CRLF 换行，Excel 和 Numbers 直接打开。`detail`（默认）每行是「日期、小时、App、Bundle ID、触发方式、确认方式、同应用、次数」；`summary` 每行是一个 App 的合计与占比；`dwell` 每行是「日期、小时、App、Bundle ID、停留秒数（一位小数）、切入次数」。
 - 不加 `--output` 时写到标准输出。
 
 ## `suoying apps [--period day|week|month|all]`
@@ -68,8 +78,12 @@
 
 ## `suoying status`
 
-`running`、`pid`（梭影是否在运行）；`app_version`、`app_build`、`app_path`（梭影在运行时是正在运行的那一份，否则是命令行工具所在的 App）；`database`（`path`、`exists`、`size_bytes`、`schema_version`）；`recorded_range`（`first_day`、`last_day`）；`total_all_time`；`paused`、`paused_since`；`excluded_apps`；`retention_months`（`null` 为永久保留）；`timezone`。
+`running`、`pid`（梭影是否在运行）；`app_version`、`app_build`、`app_path`（梭影在运行时是正在运行的那一份，否则是命令行工具所在的 App）；`database`（`path`、`exists`、`size_bytes`、`schema_version`）；`recorded_range`（`first_day`、`last_day`，切换次数与停留时长合起来算）；`total_all_time`；`paused`、`paused_since`；`excluded_apps`；`retention_months`（`null` 为永久保留）；`timezone`。
+
+## 数据库结构版本
+
+`database.schema_version`：1 为最初的结构；2 新增 `dwell_hourly(day, hour, bundle, duration_ms, visits)`，每个 App 每小时在前台的毫秒数与切入次数。新版梭影打开旧库时自动补表，已有数据不动。命令行工具只读打开、不改结构，读到还没升级的旧库时 `dwell` 为空数组。
 
 ## 隐私
 
-数据库只有按小时 × App 的聚合次数，没有窗口标题、网址或文件名。开发调试时可以用环境变量 `SUOYING_STATS_DB` 指向另一份数据库。
+数据库只有按小时 × App 的聚合次数与停留时长，没有窗口标题、网址或文件名。开发调试时可以用环境变量 `SUOYING_STATS_DB` 指向另一份数据库。

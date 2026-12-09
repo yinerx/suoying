@@ -69,23 +69,19 @@ struct AppTint: Codable, Equatable {
         return RGB(h: hsb.h, s: max(hsb.s, 0.35), b: min(hsb.b, 0.82))
     }
 
-    /// 右侧面板的渐变色停：浅色把主色大量兑白，深色把主色少量兑进墨色。
-    func gradientStops(dark: Bool) -> [Color] {
-        if isNeutral {
-            return dark
-                ? [RGB(r: 0.110, g: 0.114, b: 0.133).color, RGB(r: 0.125, g: 0.129, b: 0.149).color, RGB(r: 0.137, g: 0.141, b: 0.161).color]
-                : [RGB(r: 0.933, g: 0.937, b: 0.949).color, RGB(r: 0.949, g: 0.951, b: 0.960).color, RGB(r: 0.965, g: 0.965, b: 0.973).color]
+    /// 右侧面板叠在宣纸底上的两团径向晕染（左上、右下）：取图标前两个主色，压到很淡。
+    /// 没有主色（中性）时用一层暖赭与一层淡青，接近设计稿里的平静底色。
+    func paperWash(dark: Bool) -> [Color] {
+        let opacities = dark ? [0.14, 0.09] : [0.11, 0.08]
+        guard let first = colors.first else {
+            let calm = [RGB(r: 0.82, g: 0.64, b: 0.53), RGB(r: 0.49, g: 0.64, b: 0.64)]
+            return zip(calm, opacities).map { $0.color.opacity($1 * 0.75) }
         }
-        // 始终给 3 个色停，颜色切换时渐变可以逐色停插值过渡。
-        var picks = colors
-        while picks.count < 3, let base = picks.first {
-            let hsb = base.hsb
-            picks.append(RGB(h: hsb.h + 0.07 * Double(picks.count), s: hsb.s * 0.85, b: hsb.b))
-        }
-        return picks.prefix(3).map { color in
-            let hsb = color.hsb
-            let vivid = RGB(h: hsb.h, s: min(1, max(hsb.s, 0.45)), b: max(hsb.b, 0.75))
-            return dark ? RGB.ink.mixed(with: vivid, 0.17).color : vivid.mixed(with: .white, 0.86).color
+        let hsb = first.hsb
+        let second = colors.count > 1 ? colors[1] : RGB(h: hsb.h + 0.07, s: hsb.s * 0.85, b: hsb.b)
+        return zip([first, second], opacities).map { color, opacity in
+            let c = color.hsb
+            return RGB(h: c.h, s: min(1, max(c.s, 0.45)), b: max(c.b, 0.75)).color.opacity(opacity)
         }
     }
 

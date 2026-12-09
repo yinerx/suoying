@@ -135,7 +135,25 @@ public struct PairRow: Equatable, Sendable {
     }
 }
 
-/// 把一批切换聚合成要 upsert 的增量。App 在内存里攒，定时落盘。
+/// `dwell_hourly` 表里的一行：某个 App 在某一小时里在前台的总时长与切入次数。
+public struct DwellRow: Equatable, Sendable {
+    public let day: Int
+    public let hour: Int
+    public let bundleID: String
+    public let milliseconds: Int
+    /// 前台 App 变成它的次数（记在这次切入开始的那个小时）。
+    public let visits: Int
+
+    public init(day: Int, hour: Int, bundleID: String, milliseconds: Int, visits: Int) {
+        self.day = day
+        self.hour = hour
+        self.bundleID = bundleID
+        self.milliseconds = milliseconds
+        self.visits = visits
+    }
+}
+
+/// 把一批切换与停留聚合成要 upsert 的增量。App 在内存里攒，定时落盘。
 public struct StatsBatch: Equatable, Sendable {
     public struct HourKey: Hashable, Sendable {
         public let day: Int
@@ -152,13 +170,27 @@ public struct StatsBatch: Equatable, Sendable {
         public let to: String
     }
 
+    public struct DwellKey: Hashable, Sendable {
+        public let day: Int
+        public let hour: Int
+        public let bundleID: String
+    }
+
+    public struct DwellValue: Equatable, Sendable {
+        public var milliseconds = 0
+        public var visits = 0
+    }
+
     public private(set) var hourly: [HourKey: Int] = [:]
     public private(set) var pairs: [PairKey: Int] = [:]
     public private(set) var apps: [String: (name: String, lastSeen: Date)] = [:]
+    public private(set) var dwell: [DwellKey: DwellValue] = [:]
+    /// 停留时长里出现的 App 显示名。只补名字，不改 `app_meta.last_seen`（那是「最后一次被切到」）。
+    public private(set) var dwellNames: [String: String] = [:]
 
     public init() {}
 
-    public var isEmpty: Bool { hourly.isEmpty }
+    public var isEmpty: Bool { hourly.isEmpty && dwell.isEmpty }
     public var totalCount: Int { hourly.values.reduce(0, +) }
 
     public mutating func add(_ record: SwitchRecord, calendar: Calendar) {
@@ -176,8 +208,22 @@ public struct StatsBatch: Equatable, Sendable {
         }
     }
 
+    /// 一段前台停留：按小时切开累加；是切入时，切入次数记在开始的那个小时。
+    public mutating func add(_ segment: DwellSegment, calendar: Calendar) {
+        let slices = DwellSlicer.slices(from: segment.start, to: segment.end, calendar: calendar)
+        for (index, slice) in slices.enumerated() {
+            let key = DwellKey(day: slice.day, hour: slice.hour, bundleID: segment.app.bundleID)
+            var value = dwell[key, default: DwellValue()]
+            value.milliseconds += slice.milliseconds
+            if index == 0, segment.isVisit { value.visits += 1 }
+            dwell[key] = value
+        }
+        if !slices.isEmpty { dwellNames[segment.app.bundleID] = segment.app.name }
+    }
+
     public static func == (lhs: StatsBatch, rhs: StatsBatch) -> Bool {
         lhs.hourly == rhs.hourly && lhs.pairs == rhs.pairs && Set(lhs.apps.keys) == Set(rhs.apps.keys)
+            && lhs.dwell == rhs.dwell
     }
 }
 

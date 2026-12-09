@@ -4,6 +4,11 @@ import SQLite3
 /// `stats.sqlite` 的读写。App 以读写方式打开（WAL），命令行工具只读打开。
 ///
 /// 只存聚合，不存逐条事件，也不存窗口标题。所有方法同步执行，调用方自己放到串行队列上。
+///
+/// 结构版本：
+/// - 1：`hourly`、`pair_daily`、`app_meta`、`settings`、`pause_log`。
+/// - 2：新增 `dwell_hourly`（每个 App 每小时在前台的毫秒数与切入次数）。旧库打开时 `CREATE TABLE IF NOT EXISTS` 补表，
+///   已有表与数据不动。命令行只读打开、不迁移，读新表前先判断表在不在。
 public final class StatsStore {
     public enum Mode: Sendable {
         case readWrite
@@ -41,7 +46,7 @@ public final class StatsStore {
         public let lastSeen: Date
     }
 
-    public static let schemaVersion = 1
+    public static let schemaVersion = 2
 
     /// `~/Library/Application Support/Suoying/stats.sqlite`。命令行工具与 App 用同一个路径。
     /// 环境变量 `SUOYING_STATS_DB` 可以指向另一份数据库（只用于开发与测试，不影响正常使用）。
@@ -109,6 +114,10 @@ public final class StatsStore {
         CREATE TABLE IF NOT EXISTS app_meta(bundle TEXT PRIMARY KEY, name TEXT NOT NULL, last_seen INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS pause_log(started_at INTEGER NOT NULL, ended_at INTEGER);
+        CREATE TABLE IF NOT EXISTS dwell_hourly(
+            day INTEGER NOT NULL, hour INTEGER NOT NULL, bundle TEXT NOT NULL,
+            duration_ms INTEGER NOT NULL, visits INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(day, hour, bundle)) WITHOUT ROWID;
         """)
         try setSetting("schema_version", String(Self.schemaVersion))
     }
@@ -160,6 +169,38 @@ public final class StatsStore {
                 sqlite3_bind_int64(meta, 3, Int64(value.lastSeen.timeIntervalSince1970))
                 try step(meta)
             }
+            try applyDwell(batch)
+        }
+    }
+
+    /// 停留时长：按 (天, 小时, App) 累加毫秒数与切入次数；只给 `app_meta` 补名字，不动 `last_seen`。
+    private func applyDwell(_ batch: StatsBatch) throws {
+        guard !batch.dwell.isEmpty else { return }
+        let dwell = try prepare("""
+        INSERT INTO dwell_hourly(day,hour,bundle,duration_ms,visits) VALUES(?,?,?,?,?)
+        ON CONFLICT(day,hour,bundle) DO UPDATE SET
+            duration_ms = duration_ms + excluded.duration_ms, visits = visits + excluded.visits
+        """)
+        defer { sqlite3_finalize(dwell) }
+        for (key, value) in batch.dwell {
+            sqlite3_reset(dwell)
+            sqlite3_bind_int64(dwell, 1, Int64(key.day))
+            sqlite3_bind_int64(dwell, 2, Int64(key.hour))
+            bind(dwell, 3, key.bundleID)
+            sqlite3_bind_int64(dwell, 4, Int64(value.milliseconds))
+            sqlite3_bind_int64(dwell, 5, Int64(value.visits))
+            try step(dwell)
+        }
+        let names = try prepare("""
+        INSERT INTO app_meta(bundle,name,last_seen) VALUES(?,?,0)
+        ON CONFLICT(bundle) DO UPDATE SET name = excluded.name
+        """)
+        defer { sqlite3_finalize(names) }
+        for (bundle, name) in batch.dwellNames {
+            sqlite3_reset(names)
+            bind(names, 1, bundle)
+            bind(names, 2, name)
+            try step(names)
         }
     }
 
@@ -200,7 +241,9 @@ public final class StatsStore {
     /// 清除全部统计（不动设置项）。
     public func deleteAll() throws {
         try transaction {
-            try execute("DELETE FROM hourly; DELETE FROM pair_daily; DELETE FROM app_meta; DELETE FROM pause_log;")
+            try execute("""
+            DELETE FROM hourly; DELETE FROM pair_daily; DELETE FROM dwell_hourly; DELETE FROM app_meta; DELETE FROM pause_log;
+            """)
         }
         try? execute("VACUUM")
     }
@@ -210,7 +253,7 @@ public final class StatsStore {
     public func deleteBefore(day: Int) throws -> Int {
         var removed = 0
         try transaction {
-            for table in ["hourly", "pair_daily"] {
+            for table in ["hourly", "pair_daily", "dwell_hourly"] {
                 let statement = try prepare("DELETE FROM \(table) WHERE day < ?")
                 defer { sqlite3_finalize(statement) }
                 sqlite3_bind_int64(statement, 1, Int64(day))
@@ -273,6 +316,28 @@ public final class StatsStore {
         return rows
     }
 
+    /// 停留时长。旧库（还没被新版梭影打开过）没有这张表，返回空。
+    public func dwellRows(fromDay: Int, toDay: Int) throws -> [DwellRow] {
+        guard try tableExists("dwell_hourly") else { return [] }
+        let statement = try prepare("""
+        SELECT day,hour,bundle,duration_ms,visits FROM dwell_hourly WHERE day BETWEEN ? AND ?
+        """)
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int64(statement, 1, Int64(fromDay))
+        sqlite3_bind_int64(statement, 2, Int64(toDay))
+        var rows: [DwellRow] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            rows.append(DwellRow(
+                day: Int(sqlite3_column_int64(statement, 0)),
+                hour: Int(sqlite3_column_int64(statement, 1)),
+                bundleID: text(statement, 2),
+                milliseconds: Int(sqlite3_column_int64(statement, 3)),
+                visits: Int(sqlite3_column_int64(statement, 4))
+            ))
+        }
+        return rows
+    }
+
     public func appMeta() throws -> [String: AppMeta] {
         guard try tableExists("app_meta") else { return [:] }
         let statement = try prepare("SELECT bundle,name,last_seen FROM app_meta")
@@ -303,10 +368,12 @@ public final class StatsStore {
         return result
     }
 
-    /// 有记录的最早一天与最晚一天。
+    /// 有记录的最早一天与最晚一天（切换次数与停留时长合起来算）。
     public func dayRange() throws -> (first: Int, last: Int)? {
         guard try tableExists("hourly") else { return nil }
-        let statement = try prepare("SELECT MIN(day), MAX(day) FROM hourly")
+        let source = try tableExists("dwell_hourly")
+            ? "(SELECT day FROM hourly UNION ALL SELECT day FROM dwell_hourly)" : "hourly"
+        let statement = try prepare("SELECT MIN(day), MAX(day) FROM \(source)")
         defer { sqlite3_finalize(statement) }
         guard sqlite3_step(statement) == SQLITE_ROW, sqlite3_column_type(statement, 0) != SQLITE_NULL else { return nil }
         return (Int(sqlite3_column_int64(statement, 0)), Int(sqlite3_column_int64(statement, 1)))

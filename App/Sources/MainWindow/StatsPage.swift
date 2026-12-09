@@ -65,15 +65,29 @@ struct PeriodToolbar: View {
     }
 }
 
-/// 导出 CSV：明细与汇总两个文件（UTF-8 带 BOM）。
+/// 导出 CSV（UTF-8 带 BOM）：切换明细、切换汇总、停留时长。
 struct ExportMenu: View {
     @ObservedObject var model: MainModel
     var appFilter: String?
 
+    enum Kind {
+        case detail, summary, dwell
+
+        var suffix: String {
+            switch self {
+            case .detail: return "-明细"
+            case .summary: return "-汇总"
+            case .dwell: return "-停留时长"
+            }
+        }
+    }
+
     var body: some View {
         Menu {
-            Button("导出明细 CSV…") { export(detail: true) }
-            Button("导出汇总 CSV…") { export(detail: false) }
+            Button("导出明细 CSV…") { export(.detail) }
+            Button("导出汇总 CSV…") { export(.summary) }
+                .disabled(appFilter != nil)
+            Button("导出停留时长 CSV…") { export(.dwell) }
                 .disabled(appFilter != nil)
         } label: {
             Label("导出", systemImage: "square.and.arrow.up")
@@ -83,39 +97,46 @@ struct ExportMenu: View {
         .fixedSize()
     }
 
-    private func export(detail: Bool) {
+    private func export(_ kind: Kind) {
         let period = model.period
         let base = "梭影切换统计-\(period.kind.rawValue)-\(StatsExport.dayString(period.start, calendar: period.calendar))"
         Task { @MainActor in
-            let text: String?
-            if detail {
-                text = await model.recorder.detailCSV(period: period, appFilter: appFilter)
-            } else {
-                text = (await model.recorder.report(period: period)).map(StatsExport.summaryCSV)
-            }
-            guard let text else { return }
-            CSVSaver.save(text, suggestedName: base + (detail ? "-明细" : "-汇总") + ".csv")
+            guard let text = await csv(kind, period: period) else { return }
+            CSVSaver.save(text, suggestedName: base + kind.suffix + ".csv")
+        }
+    }
+
+    private func csv(_ kind: Kind, period: StatsPeriod) async -> String? {
+        switch kind {
+        case .detail: return await model.recorder.detailCSV(period: period, appFilter: appFilter)
+        case .summary: return (await model.recorder.report(period: period)).map(StatsExport.summaryCSV)
+        case .dwell: return await model.recorder.dwellCSV(period: period)
         }
     }
 }
 
 @MainActor
 enum CSVSaver {
-    static func save(_ text: String, suggestedName: String) {
+    /// 弹出保存面板写入文件。用户取消或写入失败时返回 false。
+    @discardableResult
+    static func save(_ text: String, suggestedName: String) -> Bool {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.nameFieldStringValue = suggestedName
         panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
         do {
             try text.data(using: .utf8)?.write(to: url, options: .atomic)
+            return true
         } catch {
             NSAlert(error: error).runModal()
+            return false
         }
     }
 }
 
-/// 切换统计页。
+/// 切换统计页：① 经常来回切换的 App（分方向）、② 每个 App 的停留时间、③ 单个 App 的一天切换。
+/// 原则：只列事实，不替用户分类，不给建议，多用图少用文字。
 struct StatsPage: View {
     @ObservedObject var model: MainModel
     @ObservedObject var context: MainContext
@@ -126,20 +147,9 @@ struct StatsPage: View {
                 PageHeader(title: "切换统计", subtitle: subtitle) {
                     PeriodToolbar(model: model)
                 }
-                if context.hotkeysFailed {
-                    AmberBanner(symbol: "exclamationmark.triangle.fill", text: L10n.menuHotkeyFailed,
-                                actionTitle: "重新启动梭影") { PermissionCenter.relaunch() }
-                }
-                if !PermissionCenter.allGranted {
-                    AmberBanner(symbol: "lock.shield", text: "还缺少权限，⌘Tab 可能无法呼出或缩略图为空。",
-                                actionTitle: "去授权") { model.page = .privacy }
-                }
-                if model.paused {
-                    AmberBanner(symbol: "pause.circle.fill", text: "统计已暂停：切换照常工作，只是不再记录次数。",
-                                actionTitle: "继续记录") { model.setPaused(false) }
-                }
-                if let report = model.report {
-                    StatsBody(model: model, report: report)
+                StatsBanners(model: model, context: context)
+                if let data = model.breakdowns {
+                    StatsCards(model: model, data: data)
                 } else {
                     EmptyStatsView(text: model.recorder.isAvailable ? "正在读取…" : "统计数据库无法打开")
                 }
@@ -154,175 +164,402 @@ struct StatsPage: View {
     }
 }
 
-private struct StatsBody: View {
+/// 热键失败、缺权限、已暂停三种提示条（状态正常时都不出现）。
+private struct StatsBanners: View {
     @ObservedObject var model: MainModel
-    let report: StatsReport
+    @ObservedObject var context: MainContext
 
     var body: some View {
-        let series = Array(report.apps.prefix(6).map(\.bundleID))
-        let colors = SeriesColors.colors(for: report.apps.prefix(12).map(\.bundleID))
-        let names = Dictionary(uniqueKeysWithValues: report.apps.map { ($0.bundleID, $0.name) })
-        VStack(alignment: .leading, spacing: 14) {
-            kpis
-            HStack(alignment: .top, spacing: 14) {
-                Card(chartTitle, trailing: report.isEmpty ? nil : "其中同应用切窗 \(report.sameAppCount.formatted()) 次") {
-                    if report.isEmpty {
-                        EmptyStatsView(text: "这段时间还没有通过梭影的切换")
-                    } else {
-                        StackedBarChart(report: report, series: series, colors: colors, names: names) { bucket in
-                            if report.period.kind != .day { model.drillDown(to: bucket.start) }
-                        }
-                        .frame(height: 210)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                Card("触发方式") {
-                    DonutChart(slices: triggerSlices, centerValue: report.total.formatted(), centerLabel: "次")
-                }
-                .frame(width: 320)
-            }
-            HStack(alignment: .top, spacing: 14) {
-                RankingCard(model: model, report: report, colors: colors)
-                VStack(spacing: 14) {
-                    PairsCard(report: report)
-                    ConfirmCard(report: report)
-                }
-                .frame(width: 330)
-            }
-            Card("高峰时段", trailing: peakText) {
-                HeatmapView(heat: report.heat)
-            }
+        if context.hotkeysFailed {
+            AmberBanner(symbol: "exclamationmark.triangle.fill", text: L10n.menuHotkeyFailed,
+                        actionTitle: "重新启动梭影") { PermissionCenter.relaunch() }
         }
-    }
-
-    private var chartTitle: String {
-        switch report.period.kind {
-        case .day: return "每小时切换次数"
-        case .week: return "每日切换次数"
-        case .month: return "每日切换次数（周末色浅）"
+        if !PermissionCenter.allGranted {
+            AmberBanner(symbol: "lock.shield", text: "还缺少权限，⌘Tab 可能无法呼出或缩略图为空。",
+                        actionTitle: "去授权") { model.page = .privacy }
         }
-    }
-
-    private var peakText: String? {
-        guard let peak = report.peak else { return nil }
-        return "\(Formatters.weekdayNames[peak.weekday]) \(peak.hour):00 至 \(peak.hour + 1):00 最忙"
-    }
-
-    private var triggerSlices: [DonutChart.Slice] {
-        let colors: [SwitchTrigger: Color] = [
-            .commandTab: Theme.cinnabar, .commandShiftTab: Color(red: 0.24, green: 0.39, blue: 0.66),
-            .commandBacktick: Color(red: 0.80, green: 0.58, blue: 0.16),
-        ]
-        return SwitchTrigger.allCases.map { DonutChart.Slice(label: $0.label, count: report.triggers[$0] ?? 0, color: colors[$0]!) }
-    }
-
-    private var kpis: some View {
-        let calendar = report.period.calendar
-        let previousName = Formatters.previousName(report.period.kind)
-        let sameElapsed = report.previousIsPartial ? "同期" : ""
-        return HStack(spacing: 12) {
-            KPICard(symbol: "arrow.left.arrow.right", title: "总切换", value: report.total.formatted(), unit: "次",
-                    change: report.change, note: "较\(previousName)\(sameElapsed) \(report.previousTotal.formatted()) 次")
-            KPICard(symbol: "calendar", title: "日均", value: String(format: "%.0f", report.dailyAverage), unit: "次",
-                    note: "按已过去的 \(report.elapsedDays) 天计算")
-            if report.period.kind == .day {
-                let peakHour = report.hours.indices.max { report.hours[$0] < report.hours[$1] }
-                KPICard(symbol: "clock", title: "最忙时段",
-                        value: peakHour.map { report.hours[$0] > 0 ? "\($0) 时" : "–" } ?? "–",
-                        note: peakHour.map { report.hours[$0] > 0 ? "\($0):00 至 \($0 + 1):00 · \(report.hours[$0]) 次" : "暂无数据" } ?? "")
-            } else {
-                KPICard(symbol: "flame", title: "最忙一天",
-                        value: report.busiestBucket.map { Formatters.weekday($0.start, calendar: calendar) } ?? "–",
-                        note: report.busiestBucket.map { "\(Formatters.monthDay($0.start, calendar: calendar)) · \($0.total.formatted()) 次" } ?? "暂无数据")
-            }
-            KPICard(symbol: "star", title: "最常用", value: report.topApp?.name ?? "–",
-                    note: report.topApp.map { "\($0.count.formatted()) 次 · 占 \(Formatters.percent($0.share))" } ?? "暂无数据")
+        if model.paused {
+            AmberBanner(symbol: "pause.circle.fill", text: "统计已暂停：切换照常工作，只是不再记录次数与停留时长。",
+                        actionTitle: "继续记录") { model.setPaused(false) }
         }
     }
 }
 
-/// App 排行：前 7 名 + 「其他 N 个 App」折叠项。
-private struct RankingCard: View {
+private struct StatsCards: View {
     @ObservedObject var model: MainModel
-    let report: StatsReport
+    let data: StatsBreakdowns
+
+    var body: some View {
+        let colors = SeriesColors.colors(for: bundles)
+        VStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                PairGroupsCard(groups: data.pairGroups, period: model.period, colors: colors)
+                DwellCard(apps: data.dwell, period: model.period, colors: colors)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            DaySwitchCard(model: model, day: data.day, colors: colors)
+        }
+    }
+
+    /// 三张卡里出现的 App，去重后统一取色，同一个 App 在各卡里颜色一致。
+    private var bundles: [String] {
+        let all = data.dwell.map(\.bundleID)
+            + data.pairGroups.flatMap { $0.rows.map(\.to.bundleID) }
+            + data.day.apps.map(\.bundleID)
+        var seen = Set<String>()
+        return all.filter { seen.insert($0).inserted }
+    }
+}
+
+// MARK: - ① 经常来回切换的 App
+
+/// 每对 App 两行单向箭头：A → B、B → A 各自计数，不显示合计。按天 / 周 / 月汇总，跟随上方周期。
+private struct PairGroupsCard: View {
+    let groups: [PairGroup]
+    let period: StatsPeriod
+    let colors: [String: Color]
+    @Environment(\.panelTokens) private var tokens
+
+    var body: some View {
+        Card("① 经常来回切换的 App", trailing: "\(Formatters.relativePeriodName(period)) · 按 天/周/月 跟随上方", fillsHeight: true) {
+            if groups.isEmpty {
+                EmptyStatsView(text: "这段时间还没有通过梭影在两个 App 之间切换")
+            } else {
+                let maxCount = max(groups.map(\.maxCount).max() ?? 1, 1)
+                VStack(spacing: 7) {
+                    ForEach(groups) { group in
+                        groupBox(group, maxCount: maxCount)
+                    }
+                }
+            }
+        }
+    }
+
+    private func groupBox(_ group: PairGroup, maxCount: Int) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        return VStack(spacing: 5) {
+            ForEach(group.rows) { pair in
+                DirectedPairLine(pair: pair, maxCount: maxCount, color: colors[pair.to.bundleID] ?? SeriesColors.other)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(shape.fill(tokens.groupFill))
+        .overlay(shape.strokeBorder(tokens.groupStroke, lineWidth: 0.75))
+    }
+}
+
+/// 一行：来源图标与名称 → 目标图标与名称、细条（目标 App 的主色）、次数。
+private struct DirectedPairLine: View {
+    let pair: DirectedPair
+    let maxCount: Int
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 7) {
+            AppNameLabel(bundleID: pair.from.bundleID, name: pair.from.name)
+                .frame(width: 92, alignment: .leading)
+            Image(systemName: "arrow.right")
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(.tertiary)
+            AppNameLabel(bundleID: pair.to.bundleID, name: pair.to.name)
+                .frame(width: 92, alignment: .leading)
+            ProportionBar(fraction: Double(pair.count) / Double(maxCount), color: color)
+            CountText(value: pair.count.formatted(), unit: "次", width: 36)
+        }
+        .frame(height: 22)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("从 \(pair.from.name) 切到 \(pair.to.name)，\(pair.count) 次")
+    }
+}
+
+/// 小图标 + App 名称。
+private struct AppNameLabel: View {
+    let bundleID: String
+    let name: String
+    var iconSize: CGFloat = 16
+
+    var body: some View {
+        HStack(spacing: 5) {
+            AppIconView(bundleID: bundleID, size: iconSize)
+            Text(name).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
+        }
+    }
+}
+
+/// 右对齐的数字 + 小号单位。
+private struct CountText: View {
+    let value: String
+    var unit: String?
+    var width: CGFloat
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(value)
+                .font(.system(size: 12.5, weight: .bold))
+                .monospacedDigit()
+                .frame(minWidth: width, alignment: .trailing)
+            if let unit {
+                Text(unit).font(.system(size: 10.5)).foregroundStyle(.tertiary)
+            }
+        }
+        .fixedSize()
+    }
+}
+
+// MARK: - ② 每个 App 的停留时间
+
+/// 每个 App 一行，按停留时长从长到短。不分长中短，不给建议。
+/// 口径与 ①、③ 不同：这里是所有切到前台的方式，不只经梭影（见 `DwellTracker`）。
+private struct DwellCard: View {
+    let apps: [AppDwell]
+    let period: StatsPeriod
     let colors: [String: Color]
     @State private var expanded = false
 
+    private static let collapsedCount = 8
+    private static let scopeNote = "包括所有切到前台的方式，不只经梭影；休眠、锁屏、无操作满 5 分钟、暂停记录期间不计。"
+
     var body: some View {
-        let shown = expanded ? report.apps : Array(report.apps.prefix(7))
-        let rest = report.apps.dropFirst(7)
-        let maxCount = report.apps.first?.count ?? 1
-        Card("App 排行", trailing: "按目标 App 统计 · 点击查看详情") {
-            if report.apps.isEmpty {
-                EmptyStatsView(text: "暂无数据")
+        Card("② 每个 App 的停留时间", trailing: "\(Formatters.relativePeriodName(period)) · 按停留时长排序", fillsHeight: true) {
+            if apps.isEmpty {
+                EmptyStatsView(text: "这段时间还没有停留时长记录。\n停留时长从这一版开始记录，之前的时间无法补算。")
             } else {
-                VStack(spacing: 2) {
-                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, app in
-                        RankRow(rank: index + 1, app: app, color: colors[app.bundleID] ?? SeriesColors.other, maxCount: maxCount) {
-                            model.openDetail(app.bundleID)
-                        }
-                    }
-                    if !rest.isEmpty {
-                        Button {
-                            withAnimation { expanded.toggle() }
-                        } label: {
-                            HStack {
-                                Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                                Text(expanded ? "收起" : "其他 \(rest.count) 个 App · \(rest.reduce(0) { $0 + $1.count }.formatted()) 次")
-                                Spacer()
-                            }
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 4)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                list
+            }
+            Spacer(minLength: 0)
+            Text(Self.scopeNote)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var list: some View {
+        let shown = expanded ? apps : Array(apps.prefix(Self.collapsedCount))
+        let longest = max(apps.first?.milliseconds ?? 1, 1)
+        return VStack(spacing: 6) {
+            ForEach(shown) { app in
+                DwellLine(app: app, fraction: Double(app.milliseconds) / Double(longest),
+                          color: colors[app.bundleID] ?? SeriesColors.other)
+            }
+            if apps.count > Self.collapsedCount {
+                MoreToggle(expanded: $expanded, hiddenCount: apps.count - Self.collapsedCount)
             }
         }
     }
 }
 
-private struct PairsCard: View {
-    let report: StatsReport
+/// 一行：图标、名称、细条、「X 小时 Y 分」。
+private struct DwellLine: View {
+    let app: AppDwell
+    let fraction: Double
+    let color: Color
 
     var body: some View {
-        Card("最常往返的两个 App", trailing: "来回合计") {
-            if report.pairs.isEmpty {
-                Text("暂无数据").font(.system(size: 12)).foregroundStyle(.secondary)
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(report.pairs) { pair in
-                        HStack(spacing: 8) {
-                            PairIcons(first: pair.first.bundleID, second: pair.second.bundleID)
-                            Text(pair.first.name).font(.system(size: 12)).lineLimit(1)
-                            Image(systemName: "arrow.left.arrow.right").font(.system(size: 9)).foregroundStyle(.secondary)
-                            Text(pair.second.name).font(.system(size: 12)).lineLimit(1)
-                            Spacer()
-                            Text(pair.count.formatted()).font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                            Text("次").font(.system(size: 10)).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
+        let duration = DwellFormat.text(milliseconds: app.milliseconds)
+        HStack(spacing: 10) {
+            AppNameLabel(bundleID: app.bundleID, name: app.name, iconSize: 18)
+                .frame(width: 104, alignment: .leading)
+            ProportionBar(fraction: fraction, color: color)
+            CountText(value: duration, width: 86)
         }
+        .frame(height: 22)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(app.name)，在前台 \(duration)")
     }
 }
 
-private struct ConfirmCard: View {
-    let report: StatsReport
+/// 「其他 N 个 App」展开 / 收起。
+private struct MoreToggle: View {
+    @Binding var expanded: Bool
+    let hiddenCount: Int
 
     var body: some View {
-        let colors: [SwitchConfirm: Color] = [
-            .releaseModifier: Theme.cinnabar, .mouseClick: Color(red: 0.24, green: 0.39, blue: 0.66),
-            .enterKey: Color(red: 0.80, green: 0.58, blue: 0.16),
-        ]
-        Card("确认方式", trailing: "其中同应用切窗 \(report.sameAppCount.formatted()) 次") {
-            VStack(spacing: 7) {
-                ForEach([SwitchConfirm.releaseModifier, .mouseClick, .enterKey], id: \.self) { confirm in
-                    BreakdownRow(color: colors[confirm]!, label: confirm.label, count: report.confirms[confirm] ?? 0, total: report.total)
-                }
+        Button {
+            withAnimation { expanded.toggle() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                Text(expanded ? "收起" : "其他 \(hiddenCount) 个 App")
+                Spacer()
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - ③ 单个 App 的一天切换
+
+/// 选一个 App 和一天，按小时（0 至 23 点）显示切到它的次数。日期默认今天，不跟随上方周期。
+/// 口径：从别的 App 切到它，不含同应用切窗（见 `DaySwitches`）。
+private struct DaySwitchCard: View {
+    @ObservedObject var model: MainModel
+    let day: DaySwitches
+    let colors: [String: Color]
+    @Environment(\.panelTokens) private var tokens
+
+    var body: some View {
+        Card {
+            header
+            if let bundle = day.bundleID {
+                HourBarChart(hours: day.hours, color: colors[bundle] ?? tokens.accent, appName: name(bundle))
+                    .frame(height: 210)
+                    .padding(.top, 6)
+            } else {
+                EmptyStatsView(text: "这一天还没有通过梭影切到别的 App")
             }
         }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text("③ 单个 App 的一天切换").font(.system(size: 13.5, weight: .bold))
+            DayAppPicker(model: model, day: day)
+            DayDateButton(model: model)
+            Spacer(minLength: 8)
+            if let bundle = day.bundleID {
+                Text("每小时切到 \(name(bundle)) 的次数 · 当天共 \(day.total.formatted()) 次")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private func name(_ bundle: String) -> String {
+        day.apps.first { $0.bundleID == bundle }?.name ?? model.name(for: bundle)
+    }
+}
+
+/// App 选择器：候选项是当天有记录的 App（按当天次数从多到少）。
+private struct DayAppPicker: View {
+    @ObservedObject var model: MainModel
+    let day: DaySwitches
+
+    var body: some View {
+        Menu {
+            ForEach(day.apps) { app in
+                Button("\(app.name)（\(app.count.formatted()) 次）") { model.switchApp = app.bundleID }
+            }
+        } label: {
+            if let bundle = day.bundleID {
+                Label { Text(currentName) } icon: { Image(nsImage: SmallIcon.image(for: bundle)) }
+            } else {
+                Text("无记录")
+            }
+        }
+        .menuStyle(.button)
+        .controlSize(.small)
+        .fixedSize()
+        .disabled(day.apps.isEmpty)
+        .help("选择 App（候选项是这一天有切换记录的 App）")
+    }
+
+    private var currentName: String {
+        day.apps.first { $0.bundleID == day.bundleID }?.name ?? ""
+    }
+}
+
+/// 日期按钮：「12月9日 周三」，点开是日历。
+private struct DayDateButton: View {
+    @ObservedObject var model: MainModel
+    @State private var showing = false
+
+    var body: some View {
+        Button {
+            showing.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+            }
+            .fixedSize()
+        }
+        .controlSize(.small)
+        .help("选择日期（默认今天，不跟随上方的周期）")
+        .popover(isPresented: $showing, arrowEdge: .bottom) {
+            VStack(spacing: 8) {
+                DatePicker("日期", selection: $model.switchDay, in: ...Date(), displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .labelsHidden()
+                    .environment(\.calendar, model.calendar)
+                Button("今天") { model.switchDay = Date() }
+                    .controlSize(.small)
+            }
+            .padding(12)
+        }
+    }
+
+    private var title: String {
+        "\(Formatters.monthDay(model.switchDay, calendar: model.calendar)) \(Formatters.weekday(model.switchDay, calendar: model.calendar))"
+    }
+}
+
+/// 菜单按钮里用的 16pt 图标副本（不改缓存里的原图尺寸）。
+@MainActor
+enum SmallIcon {
+    private static var cache: [String: NSImage] = [:]
+
+    static func image(for bundleID: String) -> NSImage {
+        if let cached = cache[bundleID] { return cached }
+        let copy = (AppTintCache.shared.icon(for: bundleID).copy() as? NSImage) ?? NSImage()
+        copy.size = NSSize(width: 16, height: 16)
+        cache[bundleID] = copy
+        return copy
+    }
+}
+
+/// ③ 的 24 根柱子：横轴 0 至 23 点（刻度 0/3/6/…/21），柱顶标次数，为 0 的不标。
+private struct HourBarChart: View {
+    let hours: [Int]
+    let color: Color
+    let appName: String
+    @Environment(\.panelTokens) private var tokens
+
+    private static let labels = (0..<24).map { String($0) }
+
+    var body: some View {
+        Chart {
+            ForEach(Array(hours.enumerated()), id: \.offset) { item in barMark(item.offset, item.element) }
+        }
+        .chartXScale(domain: Self.labels)
+        .chartXAxis {
+            AxisMarks(values: Self.labels) { value in
+                AxisValueLabel { tickLabel(value.as(String.self) ?? "") }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading) { _ in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 3])).foregroundStyle(tokens.track)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("每小时切到 \(appName) 的次数")
+        .accessibilityValue(summary)
+    }
+
+    private func barMark(_ hour: Int, _ count: Int) -> some ChartContent {
+        BarMark(x: .value("小时", Self.labels[hour]), y: .value("次数", count), width: .ratio(0.62))
+            .foregroundStyle(color)
+            .cornerRadius(3)
+            .annotation(position: .top, spacing: 3) {
+                if count > 0 {
+                    Text("\(count)").font(.system(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(color)
+                }
+            }
+    }
+
+    private func tickLabel(_ text: String) -> some View {
+        let shown = (Int(text) ?? 1) % 3 == 0
+        return Text(shown ? text : "").font(.system(size: 10)).foregroundStyle(.tertiary)
+    }
+
+    /// 读屏用：只念有切换的小时。
+    private var summary: String {
+        hours.enumerated().filter { $0.element > 0 }.map { "\($0.offset) 点 \($0.element) 次" }.joined(separator: "，")
     }
 }

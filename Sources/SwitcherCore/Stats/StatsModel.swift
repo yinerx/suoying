@@ -2,20 +2,25 @@ import Foundation
 
 /// 切换统计的纯数据模型：只依赖 Foundation，App 与命令行工具 `suoying` 共用。
 ///
-/// 口径（见 docs/main-window-stats.md）：一次切换 = 一次成功提交（`SwitcherEffect.commit`），
-/// 且目标窗口不是会话开始时已在最前的那扇窗口。Esc 取消不会产生提交，天然不计。
+/// 口径：一次切换 = 前台 App 从 A 变成 B（任何方式：梭影、系统 ⌘Tab、Dock、点击窗口、Spotlight、
+/// Raycast 之类的快捷键等），由 `SwitchDetector` 判定；经梭影完成的切换带上梭影的触发与确认方式，其余记为「其他方式」。
+/// 例外：梭影在同一个 App 的窗口之间切换（⌘` 等）前台 App 不变，只有梭影知道，仍按提交记一次（same_app = 1）。
+/// 旧版本只记经梭影的切换，旧数据不迁移，与新数据并存（见 docs/cli-schema.md）。
 
 /// 会话是怎么开始的。数值写进数据库，只能新增，不能改。
 public enum SwitchTrigger: Int, CaseIterable, Codable, Sendable {
     case commandTab = 0
     case commandShiftTab = 1
     case commandBacktick = 2
+    /// 不经梭影的切换（系统 ⌘Tab、Dock、点击窗口、快捷键启动器等）。
+    case other = 3
 
     public var label: String {
         switch self {
         case .commandTab: return "⌘Tab"
         case .commandShiftTab: return "⌘⇧Tab"
         case .commandBacktick: return "⌘`"
+        case .other: return "其他方式"
         }
     }
 
@@ -25,6 +30,7 @@ public enum SwitchTrigger: Int, CaseIterable, Codable, Sendable {
         case .commandTab: return "cmd_tab"
         case .commandShiftTab: return "cmd_shift_tab"
         case .commandBacktick: return "cmd_backtick"
+        case .other: return "other"
         }
     }
 }
@@ -34,12 +40,15 @@ public enum SwitchConfirm: Int, CaseIterable, Codable, Sendable {
     case releaseModifier = 0
     case enterKey = 1
     case mouseClick = 2
+    /// 不经梭影的切换，没有确认方式。
+    case other = 3
 
     public var label: String {
         switch self {
         case .releaseModifier: return "松开 ⌘"
         case .enterKey: return "回车确认"
         case .mouseClick: return "鼠标点击"
+        case .other: return "其他方式"
         }
     }
 
@@ -48,6 +57,7 @@ public enum SwitchConfirm: Int, CaseIterable, Codable, Sendable {
         case .releaseModifier: return "release"
         case .enterKey: return "enter"
         case .mouseClick: return "mouse"
+        case .other: return "other"
         }
     }
 }

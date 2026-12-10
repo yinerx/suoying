@@ -47,6 +47,8 @@ public final class StatsStore {
     }
 
     public static let schemaVersion = 2
+    /// settings 里的键：从哪一天（yyyymmdd）起记录所有方式的切换。之前的日子只有经梭影的切换。没有这个键表示还没运行过新版本。
+    public static let allSwitchesSinceKey = "all_switches_since"
 
     /// `~/Library/Application Support/Suoying/stats.sqlite`。命令行工具与 App 用同一个路径。
     /// 环境变量 `SUOYING_STATS_DB` 可以指向另一份数据库（只用于开发与测试，不影响正常使用）。

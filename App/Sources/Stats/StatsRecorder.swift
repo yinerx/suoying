@@ -3,9 +3,10 @@ import SwitcherCore
 
 /// 切换统计的记录与查询入口（App 侧唯一持有可写数据库的地方）。
 ///
-/// - 记录：`SwitcherController.commit` 调 `record`，先进内存计数器，每 30 秒、系统休眠前、退出前批量落盘。
-/// - 停留时长：`ForegroundObserver` 把所有途径的前台变化、休眠 / 屏幕休眠 / 切换用户喂给 `DwellTracker`，
-///   每次落盘前先结算正在进行的一段（只结算到最后一次操作，无操作满 5 分钟回溯截断），和切换次数一起写盘。
+/// - 切换次数：前台 App 变化（任何方式）由 `SwitchDetector` 判定 A → B；梭影的跨 App 提交只给这次变化补上触发与确认方式，
+///   不单独计数；梭影在同一个 App 的窗口之间切换前台不变，按提交记一次。先进内存，每 30 秒、系统休眠前、退出前批量落盘。
+/// - 停留时长：`ForegroundObserver` 把所有途径的前台变化、系统睡眠 / 显示器休眠 / 锁屏 / 切换用户喂给 `DwellTracker`，
+///   每次落盘前先结算正在进行的一段（只结算到最后一次操作，无操作满 5 分钟回溯截断；前台 App 阻止显示器休眠时照常计时）。
 /// - 查询：先把内存里的增量落盘，再在同一个串行队列上读，界面与命令行看到的数字一致。
 /// - 暂停、排除名单、保留时长都读 `Preferences`。
 @MainActor
@@ -27,6 +28,7 @@ final class StatsRecorder: ObservableObject {
     private var todayKey = 0
     private var lastPaused: Bool
     private var tracker: DwellTracker
+    private var detector: SwitchDetector
     private var foreground: ForegroundObserver?
 
     init(url: URL = StatsStore.defaultURL) {
@@ -42,7 +44,11 @@ final class StatsRecorder: ObservableObject {
             frontmost: ForegroundObserver.frontmostApp, at: Date(),
             excluded: Set(Preferences.statsExcludedBundles), holds: lastPaused ? [.paused] : []
         )
+        detector = SwitchDetector(
+            frontmost: ForegroundObserver.frontmostApp, ownBundleID: Bundle.main.bundleIdentifier ?? "io.github.yinerx.suoying"
+        )
         syncPauseState()
+        noteAllSwitchesSince()
         applyRetention()
         refreshTodayCount()
         startTimers()
@@ -53,9 +59,27 @@ final class StatsRecorder: ObservableObject {
 
     // MARK: 记录
 
+    /// 梭影提交了一次切换。跨 App 的不在这里计数：等前台真的变过去，由 `handle(.activated)` 计一次（带上这次的触发与确认方式）。
+    /// 同一个 App 的窗口之间切换前台不变，只有梭影知道，在这里直接计数。
     func record(_ record: SwitchRecord, chosenIsFrontWindow: Bool) {
+        guard !chosenIsFrontWindow else { return }
+        guard record.isSameApp else {
+            detector.noteCommit(SwitcherCommit(
+                targetBundleID: record.target.bundleID, trigger: record.trigger, confirm: record.confirm, date: record.date
+            ))
+            return
+        }
+        count(record)
+    }
+
+    /// 切换面板的会话开始 / 结束（面板不激活梭影，这只是兜底，见 `SwitchDetector`）。
+    func switcherSession(active: Bool) {
+        if active { detector.beginSession() } else { detector.endSession() }
+    }
+
+    private func count(_ record: SwitchRecord) {
         let counts = SwitchCountingPolicy.shouldCount(
-            record, chosenIsFrontWindow: chosenIsFrontWindow,
+            record, chosenIsFrontWindow: false,
             paused: Preferences.statsPaused, excluded: Set(Preferences.statsExcludedBundles)
         )
         guard counts, store != nil else { return }
@@ -68,26 +92,48 @@ final class StatsRecorder: ObservableObject {
         todayCount += 1
     }
 
-    /// 前台变化与系统状态：结算停留时长。系统休眠前先截断再同步落盘。
+    /// 前台变化与系统状态：判定切换、结算停留时长。系统睡眠前先截断再同步落盘，锁屏、显示器休眠时立即截断并落盘。
     private func handle(_ event: ForegroundEvent) {
         let now = Date()
         switch event {
         case .activated(let app):
-            addDwell(tracker.activate(app, at: now))
+            activated(app, at: now)
         case .hold(let reason):
             addDwell(tracker.hold(reason, at: now))
-            if reason == .systemSleep { flushSynchronously() }
+            if reason == .systemSleep { flushSynchronously() } else { flush() }
         case .release(let reason):
-            // 唤醒期间前台 App 可能变了，先对齐（暂停中不会开始计时，也不算切入）。
-            addDwell(tracker.activate(ForegroundObserver.frontmostApp, at: now))
+            // 唤醒、解锁期间前台 App 可能变了，先对齐（不算切换；暂停中不会开始计时，也不算切入）。
+            let front = ForegroundObserver.frontmostApp
+            detector.resync(front)
+            addDwell(tracker.activate(front, at: now))
             tracker.release(reason, at: now)
+        }
+    }
+
+    private func activated(_ app: AppRef?, at date: Date) {
+        let outcome = detector.activate(app, at: date)
+        if outcome == .ignored { return }
+        if case .switched(let record) = outcome { count(record) }
+        addDwell(tracker.activate(app, at: date))
+    }
+
+    /// 新口径（记录所有方式的切换）从哪一天开始：第一次运行新版本时写进 settings，之前的日子只有经梭影的切换。
+    private func noteAllSwitchesSince() {
+        guard let store else { return }
+        let day = String(DayKey.make(Date(), calendar: calendar))
+        queue.async {
+            let existing = (try? store.setting(StatsStore.allSwitchesSinceKey)) ?? nil
+            if existing == nil { try? store.setSetting(StatsStore.allSwitchesSinceKey, day) }
         }
     }
 
     /// 结算正在进行的一段（处理空闲）。落盘前调用。
     private func settleDwell() {
         let now = Date()
-        addDwell(tracker.tick(now: now, lastInput: ForegroundObserver.lastInput(now: now)))
+        addDwell(tracker.tick(
+            now: now, lastInput: ForegroundObserver.lastInput(now: now),
+            displaySleepPrevented: ForegroundObserver.frontmostPreventsDisplaySleep()
+        ))
     }
 
     private func addDwell(_ segment: DwellSegment?) {

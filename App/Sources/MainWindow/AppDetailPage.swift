@@ -102,6 +102,7 @@ private struct DetailBody: View {
                         BreakdownRow(color: Theme.cinnabar, label: "⌘Tab", count: report.triggers[.commandTab] ?? 0, total: report.total)
                         BreakdownRow(color: Color(red: 0.24, green: 0.39, blue: 0.66), label: "⌘⇧Tab", count: report.triggers[.commandShiftTab] ?? 0, total: report.total)
                         BreakdownRow(color: Color(red: 0.80, green: 0.58, blue: 0.16), label: "⌘`", count: report.triggers[.commandBacktick] ?? 0, total: report.total)
+                        BreakdownRow(color: SeriesColors.other, label: SwitchTrigger.other.label, count: report.triggers[.other] ?? 0, total: report.total)
                         Divider()
                         HStack {
                             Text("同应用切窗").font(.system(size: 12))

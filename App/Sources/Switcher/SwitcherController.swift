@@ -160,6 +160,7 @@ final class SwitcherController {
     // MARK: - 会话
 
     private func beginSession(scope: SwitcherScope) {
+        recorder?.switcherSession(active: true)
         let front = NSWorkspace.shared.frontmostApplication
         sessionFrontPID = front?.processIdentifier
         sessionSource = front.map {
@@ -182,6 +183,7 @@ final class SwitcherController {
     }
 
     private func endSession() {
+        recorder?.switcherSession(active: false)
         revealWork?.cancel()
         revealWork = nil
         modifiers.stop()
@@ -222,6 +224,7 @@ final class SwitcherController {
     }
 
     /// 交给统计记录器。选中的就是会话开始时最前的那扇窗口时不计（切了等于没切）。
+    /// 跨 App 的提交由记录器等前台真的变过去再计一次（与其他方式的切换同一口径，不重复）；同 App 切窗直接计数。
     private func recordSwitch(to chosen: WindowCandidate) {
         guard let recorder else { return }
         let target = AppRef(bundleID: chosen.app.bundleID ?? "pid.\(chosen.app.name)", name: chosen.app.name)

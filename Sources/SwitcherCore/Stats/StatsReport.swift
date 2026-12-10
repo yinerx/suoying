@@ -28,12 +28,14 @@ public struct StatsBucket: Equatable, Identifiable, Sendable {
     public var id: Int { index }
 }
 
-/// 两个 App 之间来回切换的次数（不分方向）。
+/// 两个 App 之间来回切换的次数（不分方向）。`first == second` 时是同一个 App 内的窗口切换（a → a）。
 public struct PairCount: Equatable, Identifiable, Sendable {
     public let first: AppRef
     public let second: AppRef
     public let count: Int
     public var id: String { first.bundleID + "|" + second.bundleID }
+    /// 同一个 App 内的窗口切换。
+    public var isSameApp: Bool { first.bundleID == second.bundleID }
 }
 
 /// 一个周期的全部统计，界面与命令行都从这里取数。
@@ -250,8 +252,8 @@ public enum StatsAggregator {
         }
     }
 
-    /// 最常往返（不分方向，只看两个不同 App 之间，`top_pairs` 用）；只看某个 App 时还有它的来源与去向（别的 App）。
-    /// 同一个 App 内的窗口切换（a → a）不在这里，统计页 ① 用 `PairGroupAggregator`，那里单独列出。
+    /// 最常往返（不分方向，`top_pairs` 用）；只看某个 App 时还有它的来源与去向。
+    /// 同一个 App 内的窗口切换（a → a）也算：在往返里是一组 a|a；只看 a 时，它既是来源也是去向，两边各列一次（同一批次数）。
     struct Flows {
         private(set) var pairs: [PairCount] = []
         private(set) var sources: [AppCount] = []
@@ -261,7 +263,7 @@ public enum StatsAggregator {
             var pairTotals: [String: (String, String, Int)] = [:]
             var sourceTotals: [String: Int] = [:]
             var destinationTotals: [String: Int] = [:]
-            for pair in rows where pair.fromBundleID != pair.toBundleID {
+            for pair in rows {
                 let a = min(pair.fromBundleID, pair.toBundleID)
                 let b = max(pair.fromBundleID, pair.toBundleID)
                 let key = a + "|" + b

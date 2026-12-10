@@ -161,7 +161,7 @@ struct StatsPage: View {
     }
 
     private var subtitle: String {
-        "\(Formatters.periodTitle(model.period)) · \(Formatters.relativePeriodName(model.period)) · 通过梭影完成的切换"
+        "\(Formatters.periodTitle(model.period)) · \(Formatters.relativePeriodName(model.period)) · 所有方式的切换（梭影、系统 ⌘Tab、Dock、快捷键等）"
     }
 }
 
@@ -195,7 +195,7 @@ private struct StatsCards: View {
         VStack(spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
                 PairGroupsCard(groups: data.pairGroups, period: model.period, colors: colors)
-                DwellCard(apps: data.dwell, period: model.period, colors: colors)
+                DwellCard(apps: data.dwell, period: model.period, colors: colors) { model.openDetail($0) }
             }
             .fixedSize(horizontal: false, vertical: true)
             DaySwitchCard(model: model, day: data.day, colors: colors)
@@ -224,7 +224,7 @@ private struct PairGroupsCard: View {
     var body: some View {
         Card("① 经常来回切换的 App", trailing: "\(Formatters.relativePeriodName(period)) · 按 天/周/月 跟随上方", fillsHeight: true) {
             if groups.isEmpty {
-                EmptyStatsView(text: "这段时间还没有通过梭影在两个 App 之间切换")
+                EmptyStatsView(text: "这段时间还没有在两个 App 之间切换")
             } else {
                 let maxCount = max(groups.map(\.maxCount).max() ?? 1, 1)
                 VStack(spacing: 7) {
@@ -311,15 +311,17 @@ private struct CountText: View {
 // MARK: - ② 每个 App 的停留时间
 
 /// 每个 App 一行，按停留时长从长到短。不分长中短，不给建议。
-/// 口径与 ①、③ 不同：这里是所有切到前台的方式，不只经梭影（见 `DwellTracker`）。
+/// 与 ①、③ 一样包括所有切到前台的方式（见 `DwellTracker`）。
 private struct DwellCard: View {
     let apps: [AppDwell]
     let period: StatsPeriod
     let colors: [String: Color]
+    /// 点一行打开这个 App 的详情页。
+    let openDetail: (String) -> Void
     @State private var expanded = false
 
     private static let collapsedCount = 8
-    private static let scopeNote = "包括所有切到前台的方式，不只经梭影；休眠、锁屏、无操作满 5 分钟、暂停记录期间不计。"
+    private static let scopeNote = "包括所有切到前台的方式。锁屏、显示器休眠、系统睡眠、暂停记录期间不计；键鼠无操作满 5 分钟不计，但前台 App 阻止显示器休眠（如正在播放视频）时照常计。"
 
     var body: some View {
         Card("② 每个 App 的停留时间", trailing: "\(Formatters.relativePeriodName(period)) · 按停留时长排序", fillsHeight: true) {
@@ -341,8 +343,10 @@ private struct DwellCard: View {
         let longest = max(apps.first?.milliseconds ?? 1, 1)
         return VStack(spacing: 6) {
             ForEach(shown) { app in
-                DwellLine(app: app, fraction: Double(app.milliseconds) / Double(longest),
-                          color: colors[app.bundleID] ?? SeriesColors.other)
+                OpenDetailRow(action: { openDetail(app.bundleID) }) {
+                    DwellLine(app: app, fraction: Double(app.milliseconds) / Double(longest),
+                              color: colors[app.bundleID] ?? SeriesColors.other)
+                }
             }
             if apps.count > Self.collapsedCount {
                 MoreToggle(expanded: $expanded, hiddenCount: apps.count - Self.collapsedCount)
@@ -368,6 +372,31 @@ private struct DwellLine: View {
         .frame(height: 22)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(app.name)，在前台 \(duration)")
+    }
+}
+
+/// 可以点开 App 详情的一行：悬停时浅底，点击进入详情页。
+private struct OpenDetailRow<Content: View>: View {
+    let action: () -> Void
+    let content: Content
+    @State private var hovering = false
+
+    init(action: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.action = action
+        self.content = content()
+    }
+
+    var body: some View {
+        Button(action: action) {
+            content
+                .padding(.horizontal, 4)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(hovering ? 0.05 : 0)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("查看 App 详情")
+        .accessibilityHint("打开 App 详情")
     }
 }
 
@@ -411,7 +440,7 @@ private struct DaySwitchCard: View {
                     .frame(height: 210)
                     .padding(.top, 6)
             } else {
-                EmptyStatsView(text: "这一天还没有通过梭影切到别的 App")
+                EmptyStatsView(text: "这一天还没有从别的 App 切过来的记录")
             }
         }
     }
@@ -421,6 +450,11 @@ private struct DaySwitchCard: View {
             Text("③ 单个 App 的一天切换").font(.system(size: 13.5, weight: .bold))
             DayAppPicker(model: model, day: day)
             DayDateButton(model: model)
+            if let bundle = day.bundleID {
+                Button("App 详情") { model.openDetail(bundle) }
+                    .controlSize(.small)
+                .help("查看 \(name(bundle)) 的 App 详情")
+            }
             Spacer(minLength: 8)
             if let bundle = day.bundleID {
                 Text("每小时切到 \(name(bundle)) 的次数 · 当天共 \(day.total.formatted()) 次")

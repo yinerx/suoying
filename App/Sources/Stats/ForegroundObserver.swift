@@ -5,8 +5,8 @@ import SwitcherCore
 
 /// 前台 App 与系统状态的变化，喂给 `SwitchDetector`（切换次数）与 `DwellTracker`（停留时长）。
 enum ForegroundEvent {
-    /// 前台 App 变了（所有途径：⌘Tab、Dock、点击窗口、Spotlight、⌘H、关窗等）。
-    case activated(AppRef?)
+    /// 前台 App 变了（所有途径：⌘Tab、Dock、点击窗口、Spotlight、快捷键启动器、首次打开、⌘H、关窗等）。
+    case activated(AppRef?, pid: pid_t?)
     /// 暂停计时：系统睡眠、显示器休眠、锁屏、切换到别的用户。
     case hold(DwellTracker.Hold)
     /// 恢复计时。
@@ -36,8 +36,10 @@ final class ForegroundObserver {
         observers.append(center.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { note in
-            let app = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication).map(Self.ref)
-            MainActor.assumeIsolated { handler(.activated(app)) }
+            let running = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let app = running.map(Self.ref)
+            let pid = running?.processIdentifier
+            MainActor.assumeIsolated { handler(.activated(app, pid: pid)) }
         })
         for (name, event) in Self.systemEvents {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in

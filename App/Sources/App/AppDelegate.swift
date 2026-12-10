@@ -32,6 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Preferences.registerDefaults()
         _ = recorder
+        // 同一个 App 内的窗口切换（不经梭影）：复用窗口列表已有的 AX 焦点窗口通知。
+        store.onFocusSample = { [weak self] sample in MainActor.assumeIsolated { self?.recorder.windowFocused(sample) } }
         mainContext.checkForUpdates = { [weak self] in
             self?.updater.checkManually()
             self?.mainContext.lastUpdateCheck = Preferences.lastUpdateCheck

@@ -24,6 +24,11 @@ final class WindowStore {
     private var memory = WindowIdentityMemory()
     private var rememberedElements: [WindowIdentity: AXUIElement] = [:]
     private var refreshScheduled = false
+    /// 只在 `axThread` 上读写：每个 App 上一次的焦点窗口（判断它是否已关闭或最小化）。
+    private var lastFocusedElement: [pid_t: AXUIElement] = [:]
+
+    /// 焦点窗口变化的采样（切换统计判定同一个 App 内的窗口切换用），在主线程回调。`start()` 之前设置。
+    var onFocusSample: ((WindowFocusSample) -> Void)?
 
     init(ownPID: pid_t = ProcessInfo.processInfo.processIdentifier) {
         self.ownPID = ownPID
@@ -109,9 +114,33 @@ final class WindowStore {
         case let .focusedWindowChanged(pid, window):
             let identity = AXClient.identity(of: window, pid: pid)
             queue.async { [self] in mru.touch(identity) }
+            emitFocusSample(pid: pid, window: window, identity: identity)
         case .windowsChanged:
             scheduleBackgroundRefresh()
         }
+    }
+
+    /// 在 `axThread` 上采样：角色、是否已在窗口列表里、上一扇焦点窗口是否已关闭或最小化。只读这些属性，不读标题。
+    private func emitFocusSample(pid: pid_t, window: AXUIElement, identity: WindowIdentity) {
+        guard let onFocusSample else { return }
+        let previous = lastFocusedElement[pid]
+        lastFocusedElement[pid] = window
+        let previousGone = previous.map { !CFEqual($0, window) && Self.isGoneOrMinimized($0) } ?? false
+        let known = queue.sync { raw.elements[identity] != nil }
+        let sample = WindowFocusSample(
+            pid: pid, window: identity,
+            role: AXClient.string(window, kAXRoleAttribute), subrole: AXClient.string(window, kAXSubroleAttribute),
+            isKnownWindow: known, previousWindowGone: previousGone, date: Date()
+        )
+        DispatchQueue.main.async { onFocusSample(sample) }
+    }
+
+    /// 窗口已经关闭（AX 元素失效）或被最小化。
+    private static func isGoneOrMinimized(_ window: AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(window, kAXRoleAttribute as CFString, &value)
+        if status == .invalidUIElement { return true }
+        return AXClient.bool(window, kAXMinimizedAttribute)
     }
 
     /// 合并 0.3 秒内的多次窗口变化，只刷新一次。

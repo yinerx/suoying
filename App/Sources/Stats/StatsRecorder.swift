@@ -29,6 +29,7 @@ final class StatsRecorder: ObservableObject {
     private var lastPaused: Bool
     private var tracker: DwellTracker
     private var detector: SwitchDetector
+    private var windowDetector = WindowSwitchDetector()
     private var foreground: ForegroundObserver?
 
     init(url: URL = StatsStore.defaultURL) {
@@ -60,8 +61,8 @@ final class StatsRecorder: ObservableObject {
     // MARK: 记录
 
     /// 梭影提交了一次切换。跨 App 的不在这里计数：等前台真的变过去，由 `handle(.activated)` 计一次（带上这次的触发与确认方式）。
-    /// 同一个 App 的窗口之间切换前台不变，只有梭影知道，在这里直接计数。
-    func record(_ record: SwitchRecord, chosenIsFrontWindow: Bool) {
+    /// 同一个 App 内的窗口切换（a → a）在这里按梭影的提交计数，并告诉 `WindowSwitchDetector`，随后的焦点窗口变化不再重复计。
+    func record(_ record: SwitchRecord, chosenIsFrontWindow: Bool, window: WindowIdentity?) {
         guard !chosenIsFrontWindow else { return }
         guard record.isSameApp else {
             detector.noteCommit(SwitcherCommit(
@@ -69,7 +70,25 @@ final class StatsRecorder: ObservableObject {
             ))
             return
         }
+        if let window { windowDetector.noteSwitcherWindow(window, at: record.date) }
         count(record)
+    }
+
+    /// 焦点窗口变了（AX 线程采样后回到主线程）。等 `activationSettle` 秒再判断，
+    /// 这样不论 AX 通知与前台 App 变化的通知谁先到，App 切换带来的重新聚焦都能认出来。
+    func windowFocused(_ sample: WindowFocusSample) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + WindowSwitchDetector.activationSettle) { [weak self] in
+            MainActor.assumeIsolated { self?.evaluateWindowFocus(sample) }
+        }
+    }
+
+    /// 不经梭影的同一个 App 内的窗口切换：记一次 a → a（其他方式）。
+    private func evaluateWindowFocus(_ sample: WindowFocusSample) {
+        let front = NSWorkspace.shared.frontmostApplication
+        let isFrontmost = front?.processIdentifier == sample.pid
+        guard windowDetector.focusChanged(sample, isFrontmost: isFrontmost), let front else { return }
+        let app = ForegroundObserver.ref(front)
+        count(SwitchRecord(date: sample.date, target: app, source: app, trigger: .other, confirm: .other))
     }
 
     /// 切换面板的会话开始 / 结束（面板不激活梭影，这只是兜底，见 `SwitchDetector`）。
@@ -96,7 +115,8 @@ final class StatsRecorder: ObservableObject {
     private func handle(_ event: ForegroundEvent) {
         let now = Date()
         switch event {
-        case .activated(let app):
+        case let .activated(app, pid):
+            if let pid { windowDetector.appActivated(pid: pid, at: now) }
             activated(app, at: now)
         case .hold(let reason):
             addDwell(tracker.hold(reason, at: now))
@@ -117,13 +137,17 @@ final class StatsRecorder: ObservableObject {
         addDwell(tracker.activate(app, at: date))
     }
 
-    /// 新口径（记录所有方式的切换）从哪一天开始：第一次运行新版本时写进 settings，之前的日子只有经梭影的切换。
+    /// 新口径从哪一天开始：第一次运行新版本时写进 settings（已有的不覆盖）。
+    /// - `all_switches_since`：起记录所有方式的跨 App 切换，之前只有经梭影的；
+    /// - `window_switches_since`：起同一个 App 内的窗口切换也算所有方式并进 ①③，之前只有经梭影的（只在 hourly 的 same_app 行与 pair_daily 里）。
     private func noteAllSwitchesSince() {
         guard let store else { return }
         let day = String(DayKey.make(Date(), calendar: calendar))
         queue.async {
-            let existing = (try? store.setting(StatsStore.allSwitchesSinceKey)) ?? nil
-            if existing == nil { try? store.setSetting(StatsStore.allSwitchesSinceKey, day) }
+            for key in [StatsStore.allSwitchesSinceKey, StatsStore.windowSwitchesSinceKey] {
+                let existing = (try? store.setting(key)) ?? nil
+                if existing == nil { try? store.setSetting(key, day) }
+            }
         }
     }
 

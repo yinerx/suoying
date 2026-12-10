@@ -232,7 +232,7 @@ final class SwitcherController {
             date: Date(), target: target, source: sessionSource,
             trigger: sessionTrigger, confirm: pendingConfirm
         )
-        recorder.record(record, chosenIsFrontWindow: chosen.identity == sessionFrontWindow)
+        recorder.record(record, chosenIsFrontWindow: chosen.identity == sessionFrontWindow, window: chosen.identity)
     }
 
     private func filterOptions(scope: SwitcherScope) -> FilterOptions {

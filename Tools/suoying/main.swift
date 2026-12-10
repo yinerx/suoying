@@ -202,7 +202,7 @@ func openStore() -> StatsStore {
     let url = StatsStore.defaultURL
     guard FileManager.default.fileExists(atPath: url.path) else {
         fail(CLIError(exit: .database, code: "database_not_found",
-                      message: "还没有统计数据库（\(url.path)）。打开梭影并通过 ⌘Tab 切换几次后再试。"))
+                      message: "还没有统计数据库（\(url.path)）。打开梭影并切换几次 App 后再试。"))
     }
     do {
         return try StatsStore(url: url, mode: .readOnly)
@@ -375,19 +375,19 @@ func dayTable(_ report: StatsReport) -> String {
 
 /// 分方向的 App 对：每对两行，各自计数，不合计。
 func pairsTable(_ groups: [PairGroup]) -> String {
-    guard !groups.isEmpty else { return dim("这个周期还没有通过梭影在两个 App 之间切换。") }
+    guard !groups.isEmpty else { return dim("这个周期还没有在两个 App 之间切换。") }
     let rows = groups.flatMap { group in
         group.rows.map { [truncate($0.from.name, 20), "→", truncate($0.to.name, 20), formatCount($0.count)] }
     }
     return table(["来源", "", "目标", "次数"], rows, rightAligned: [3])
 }
 
-/// 每个 App 的停留时长（所有前台切换，不只经梭影）。
+/// 每个 App 的停留时长（所有方式切到前台的时间）。
 func dwellTable(_ dwell: [AppDwell]) -> String {
     guard !dwell.isEmpty else { return dim("这个周期还没有停留时长记录。") }
     let rows = dwell.map { [truncate($0.name, 24), truncate($0.bundleID, 34), DwellFormat.text(milliseconds: $0.milliseconds)] }
     return table(["App", "Bundle ID", "停留时长"], rows, rightAligned: [2])
-        + "\n" + dim("停留时长包括所有切到前台的方式，不只经梭影；休眠、锁屏、无操作满 5 分钟、暂停记录期间不计。")
+        + "\n" + dim("停留时长包括所有切到前台的方式；锁屏、显示器休眠、系统睡眠、暂停记录期间不计；键鼠无操作满 5 分钟不计，前台 App 阻止显示器休眠（如播放视频）时照常计。")
 }
 
 func appTables(_ report: StatsReport, top: Int?, compare: Bool) -> [String] {
@@ -411,7 +411,7 @@ func appTables(_ report: StatsReport, top: Int?, compare: Bool) -> [String] {
 
 func appRanking(_ report: StatsReport, top: Int?, compare: Bool) -> [String] {
     let apps = top.map { Array(report.apps.prefix($0)) } ?? report.apps
-    guard !apps.isEmpty else { return [dim("这个周期还没有通过梭影的切换。")] }
+    guard !apps.isEmpty else { return [dim("这个周期还没有切换记录。")] }
     var header = ["#", "App", "Bundle ID", "次数", "占比"]
     if compare { header += ["上期", "涨跌"] }
     let rows: [[String]] = apps.enumerated().map { index, app in
@@ -560,6 +560,8 @@ struct StatusInfo {
     var range: (first: Int, last: Int)?
     var total = 0
     var schema: Int?
+    /// 从哪一天起记录所有方式的切换（yyyymmdd）；之前只有经梭影的切换。
+    var allSwitchesSince: Int?
     var size: Int64 = 0
     var excluded: [String] = []
     var retention = 0
@@ -586,6 +588,7 @@ func readDatabaseStatus(_ store: StatsStore, into info: inout StatusInfo) {
     info.range = (try? store.dayRange()) ?? nil
     info.total = (try? store.totalCount()) ?? 0
     info.schema = ((try? store.setting("schema_version")) ?? nil).flatMap(Int.init)
+    info.allSwitchesSince = ((try? store.setting(StatsStore.allSwitchesSinceKey)) ?? nil).flatMap(Int.init)
     for suffix in ["", "-wal"] {
         let attrs = try? FileManager.default.attributesOfItem(atPath: info.url.path + suffix)
         info.size += (attrs?[.size] as? NSNumber)?.int64Value ?? 0
@@ -620,6 +623,7 @@ func statusJSON(_ info: StatusInfo) -> JSONValue {
         ])),
         ("recorded_range", info.range.map { .object([("first_day", .string(dayText($0.first))), ("last_day", .string(dayText($0.last)))]) } ?? .null),
         ("total_all_time", .int(info.total)),
+        ("all_switches_since", info.allSwitchesSince.map { .string(dayText($0)) } ?? .null),
         ("paused", .bool(info.paused)),
         ("paused_since", info.pausedSince.map { .string(timeText($0)) } ?? .null),
         ("excluded_apps", .array(info.excluded.map(JSONValue.string))),
@@ -638,6 +642,7 @@ func statusTable(_ info: StatusInfo) -> String {
         ["大小", info.exists ? ByteCountFormatter.string(fromByteCount: info.size, countStyle: .file) : "–"],
         ["记录范围", info.range.map { "\(dayText($0.first)) 至 \(dayText($0.last))" } ?? "暂无记录"],
         ["累计切换", formatCount(info.total) + " 次"],
+        ["所有方式", info.allSwitchesSince.map { "自 \(dayText($0)) 起记录所有方式的切换，之前只有经梭影的" } ?? "还没有运行过记录所有方式切换的梭影"],
         ["记录状态", info.paused ? pausedText : "正在记录"],
         ["排除的 App", info.excluded.isEmpty ? "无" : info.excluded.joined(separator: ", ")],
         ["保留时长", info.retention > 0 ? "\(info.retention) 个月" : "永久"],

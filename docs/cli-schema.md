@@ -2,6 +2,12 @@
 
 `suoying` 随梭影放在 `梭影.app/Contents/Helpers/suoying`，在「更新与关于」页可一键链接到 `~/.local/bin/suoying`。它只读打开 `~/Library/Application Support/Suoying/stats.sqlite`，梭影没在运行也能用，不联网。
 
+## 统计口径
+
+- **切换次数**（`total`、`top_apps`、`by_*`、`top_pairs`、`directed_pairs`、`apps`）：前台 App 从 A 变成 B 记一次 A → B，不论方式（梭影、系统 ⌘Tab、Dock、点击窗口、Spotlight、Raycast 之类的快捷键等）。前后是同一个 App 不算；锁屏界面、屏保不算；暂停记录期间、排除名单里的 App（作为目标或来源）不算。经梭影完成的切换带上梭影的触发与确认方式，其余的 `trigger` / `confirm` 都是 `other`。梭影在同一个 App 的窗口之间切换（⌘` 等）前台不变，仍按梭影的提交记一次，计入 `same_app`。
+- **新旧数据**：旧版本只记经梭影的切换。数据库不迁移，新旧行结构相同、直接并存：`suoying status` 的 `all_switches_since` 是第一次运行新版本的日子，这一天起的数字包括所有方式，之前的日子只有经梭影的切换（`trigger` 没有 `other`）。跨这一天比较时数字会明显变大，属于口径变化。
+- **停留时长**（`dwell`）：见下文。
+
 ## 输出模式
 
 - 标准输出是终端：对齐的中文表格（中日韩字符按两格宽对齐）。`--no-color` 或环境变量 `NO_COLOR` 关闭颜色。
@@ -57,10 +63,10 @@
 ```
 
 - `same_app`：同一 App 内切窗口（来源与目标是同一个 App）的次数，已含在 `total` 里。
-- `by_trigger.key`：`cmd_tab`、`cmd_shift_tab`、`cmd_backtick`。`by_confirm.key`：`release`（松开 ⌘）、`enter`（回车）、`mouse`（点击）。
+- `by_trigger.key`：`cmd_tab`、`cmd_shift_tab`、`cmd_backtick`、`other`（不经梭影）。`by_confirm.key`：`release`（松开 ⌘）、`enter`（回车）、`mouse`（点击）、`other`（不经梭影）。
 - `peak_hour.weekday`：1 为周一，7 为周日。`top_pairs` 不分方向，A→B 与 B→A 合计（旧字段，保留兼容）。
 - `directed_pairs`：主窗口统计页「① 经常来回切换的 App」的数据，分方向、不合计。每组是同一对 App 的两个方向，次数较多的方向在前；某个方向没有切换时 `count` 为 0。组按「组内较大的那个方向」降序排列（一样时按两个方向的合计），最多 10 组。排除同一个 App 自己到自己。
-- `dwell`：每个 App 在前台的停留时长，按时长降序。`seconds` 是秒数（四舍五入），`visits` 是前台 App 变成它的次数。口径与其他字段不同：包括所有切到前台的方式（Dock、点击窗口、Spotlight、⌘H、关窗等），不只经梭影；系统休眠、屏幕休眠（含锁屏后熄屏）、切换到别的用户、无操作满 5 分钟（从最后一次操作起不计）、暂停记录期间、排除的 App 都不计。梭影的旧版本没有记录停留时长，升级之前的日子是空数组。
+- `dwell`：每个 App 在前台的停留时长，按时长降序。`seconds` 是秒数（四舍五入），`visits` 是前台 App 变成它的次数。包括所有切到前台的方式（含梭影自己在前台的时间）；锁屏、显示器休眠、系统睡眠、切换到别的用户、暂停记录期间、排除的 App 都不计；键鼠无操作满 5 分钟从最后一次操作起不计，但前台 App 持有阻止显示器休眠的电源断言（`PreventUserIdleDisplaySleep` / `NoDisplaySleepAssertion`，例如正在播放视频）时照常计时。梭影的旧版本没有记录停留时长，升级之前的日子是空数组。
 - `directed_pairs` 与 `dwell` 是在 `schema_version` 1 上新增的字段，追加在末尾，已有字段的含义与顺序不变。
 - `--top N` 控制 `top_apps` 的条数（默认 10），`app_count` 是周期内出现过的 App 总数。加 `--compare` 时每个 App 多出 `previous_count`（上一周期同口径次数）与 `change`。`stats export --format json` 列出全部 App 并总是带对比字段。
 - `--by app|trigger|confirm|hour|day|pairs|dwell` 只影响表格模式下主表格的维度；JSON 始终包含全部维度。`pairs` 是分方向的 App 对，`dwell` 是停留时长。
@@ -78,7 +84,7 @@
 
 ## `suoying status`
 
-`running`、`pid`（梭影是否在运行）；`app_version`、`app_build`、`app_path`（梭影在运行时是正在运行的那一份，否则是命令行工具所在的 App）；`database`（`path`、`exists`、`size_bytes`、`schema_version`）；`recorded_range`（`first_day`、`last_day`，切换次数与停留时长合起来算）；`total_all_time`；`paused`、`paused_since`；`excluded_apps`；`retention_months`（`null` 为永久保留）；`timezone`。
+`running`、`pid`（梭影是否在运行）；`app_version`、`app_build`、`app_path`（梭影在运行时是正在运行的那一份，否则是命令行工具所在的 App）；`database`（`path`、`exists`、`size_bytes`、`schema_version`）；`recorded_range`（`first_day`、`last_day`，切换次数与停留时长合起来算）；`all_switches_since`（从哪一天起记录所有方式的切换，`null` 表示还没运行过新版本）；`total_all_time`；`paused`、`paused_since`；`excluded_apps`；`retention_months`（`null` 为永久保留）；`timezone`。
 
 ## 数据库结构版本
 

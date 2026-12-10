@@ -100,6 +100,8 @@ final class CLIInstaller: ObservableObject {
       suoying stats --period month --app com.google.Chrome --json   # 某个 App 本月详情
       suoying apps --period week --json                 # 出现过的 App 与次数
     stats 的 JSON 里 directed_pairs 是分方向的 App 对（A→B、B→A 各自计数），dwell 是每个 App 在前台的停留时长（秒）。
+    切换次数包括所有方式的前台切换（梭影、系统 ⌘Tab、Dock、快捷键等），不经梭影的切换 trigger / confirm 为 other；
+    status 的 all_switches_since 之前的日子只记了经梭影的切换。
       suoying status --json                             # 梭影是否在运行、数据库位置、是否暂停记录
     退出码：0 成功，2 参数错误，3 数据库不存在或无法读取，4 指定的 --app 没有数据。
     """

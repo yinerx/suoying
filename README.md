@@ -52,8 +52,8 @@ macOS 菜单栏小工具：按 `⌘Tab` 呼出多行大缩略图切换器，只�
 
 ## 切换统计
 
-- **口径**：一次切换 = 一次成功提交（松开 ⌘、回车、点击、快速点按），且目标不是切换前已在最前的那扇窗口；Esc 取消不计。记在目标 App 名下，同时记来源 App（会话开始时的前台应用）、触发方式（⌘Tab / ⌘⇧Tab / ⌘`）、确认方式（松开 ⌘ / 回车 / 鼠标）和是否同应用切窗。挂点是 `SwitcherController.commit(_:)`。
-- **停留时长**：每个 App 在前台的时长与切入次数。口径与切换次数不同：监听 `NSWorkspace.didActivateApplicationNotification`，包括所有切到前台的方式（Dock、点击窗口、Spotlight、⌘H、关窗等），不只经梭影；系统休眠、屏幕休眠（含锁屏后熄屏）、切换到别的用户、无操作满 5 分钟（从最后一次操作起回溯不计）、暂停记录期间、排除的 App 都不计。跨小时、跨午夜按本地时间切开。计时逻辑在 `SwitcherCore/Stats/DwellTracker.swift`。
+- **口径**：前台 App 从 A 变成 B 记一次 A → B，不论方式（梭影、系统 ⌘Tab、Dock、点击窗口、Spotlight、Raycast 之类的快捷键等），由 `SwitcherCore/Stats/SwitchDetector.swift` 判定（监听 `NSWorkspace.didActivateApplicationNotification`）。前后同一个 App、锁屏界面与屏保不算。经梭影的切换只在前台变化时计一次，并带上触发方式（⌘Tab / ⌘⇧Tab / ⌘`）与确认方式（松开 ⌘ / 回车 / 鼠标），其余记为「其他方式」；梭影在同一个 App 的窗口之间切换前台不变，按梭影的提交记一次（同应用切窗）。旧版本只记经梭影的切换，旧数据不迁移，`settings.all_switches_since` 记下新口径从哪天开始。
+- **停留时长**：每个 App 在前台的时长与切入次数。与切换次数同样监听 `NSWorkspace.didActivateApplicationNotification`，包括所有切到前台的方式（含梭影自己）；锁屏（`com.apple.screenIsLocked` 分布式通知）、显示器休眠、系统睡眠、切换到别的用户、暂停记录期间、排除的 App 都不计；键鼠无操作满 5 分钟从最后一次操作起回溯不计，但前台 App 持有阻止显示器休眠的电源断言（`IOPMCopyAssertionsByProcess`，例如正在播放视频）时照常计时。跨小时、跨午夜按本地时间切开。计时逻辑在 `SwitcherCore/Stats/DwellTracker.swift`。
 - **存储**：`~/Library/Application Support/Suoying/stats.sqlite`（系统 SQLite3，WAL，结构版本 2）。只存按小时 × App 的聚合（`hourly`、`pair_daily`、`dwell_hourly`、`app_meta`），不存逐条事件，不存窗口标题和网址。先进内存，每 30 秒、系统休眠前、退出前批量落盘。旧库打开时自动补 `dwell_hourly` 表，已有数据不动。
 - **数据与隐私**：暂停记录（统计页工具栏、本页、菜单栏三处入口）、排除 App（既不记为目标也不记为来源）、保留时长（永久 / 3 / 6 / 12 个月）、导出 CSV（切换明细、切换汇总、停留时长，UTF-8 带 BOM）、清除全部或某天之前（二次确认，可先导出）。
 - **命令行工具 `suoying`**：随 App 放在 `梭影.app/Contents/Helpers/suoying`，与 App 同一签名身份；「更新与关于」页一键在 `~/.local/bin/suoying` 建符号链接。只读打开数据库，梭影没运行也能用；终端里输出表格，管道或 `--json` 输出 JSON。字段与退出码见 [docs/cli-schema.md](docs/cli-schema.md)。

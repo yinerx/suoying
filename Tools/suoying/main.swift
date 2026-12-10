@@ -373,13 +373,16 @@ func dayTable(_ report: StatsReport) -> String {
     return table(["日期", "次数", ""], rows, rightAligned: [1])
 }
 
-/// 分方向的 App 对：每对两行，各自计数，不合计。
+/// 分方向的 App 对：每对两行，各自计数，不合计；同一个 App 内的窗口切换单独一行（目标写「App 内切换窗口」）。
 func pairsTable(_ groups: [PairGroup]) -> String {
-    guard !groups.isEmpty else { return dim("这个周期还没有在两个 App 之间切换。") }
-    let rows = groups.flatMap { group in
-        group.rows.map { [truncate($0.from.name, 20), "→", truncate($0.to.name, 20), formatCount($0.count)] }
-    }
+    guard !groups.isEmpty else { return dim("这个周期还没有切换记录。") }
+    let rows = groups.flatMap { group in group.rows.map(pairRow) }
     return table(["来源", "", "目标", "次数"], rows, rightAligned: [3])
+}
+
+func pairRow(_ pair: DirectedPair) -> [String] {
+    let target = pair.from == pair.to ? "（App 内切换窗口）" : truncate(pair.to.name, 20)
+    return [truncate(pair.from.name, 20), "→", target, formatCount(pair.count)]
 }
 
 /// 每个 App 的停留时长（所有方式切到前台的时间）。
@@ -562,6 +565,8 @@ struct StatusInfo {
     var schema: Int?
     /// 从哪一天起记录所有方式的切换（yyyymmdd）；之前只有经梭影的切换。
     var allSwitchesSince: Int?
+    /// 从哪一天起同一个 App 内的窗口切换也记录所有方式（yyyymmdd）；之前只有经梭影的。
+    var windowSwitchesSince: Int?
     var size: Int64 = 0
     var excluded: [String] = []
     var retention = 0
@@ -589,6 +594,7 @@ func readDatabaseStatus(_ store: StatsStore, into info: inout StatusInfo) {
     info.total = (try? store.totalCount()) ?? 0
     info.schema = ((try? store.setting("schema_version")) ?? nil).flatMap(Int.init)
     info.allSwitchesSince = ((try? store.setting(StatsStore.allSwitchesSinceKey)) ?? nil).flatMap(Int.init)
+    info.windowSwitchesSince = ((try? store.setting(StatsStore.windowSwitchesSinceKey)) ?? nil).flatMap(Int.init)
     for suffix in ["", "-wal"] {
         let attrs = try? FileManager.default.attributesOfItem(atPath: info.url.path + suffix)
         info.size += (attrs?[.size] as? NSNumber)?.int64Value ?? 0
@@ -624,6 +630,7 @@ func statusJSON(_ info: StatusInfo) -> JSONValue {
         ("recorded_range", info.range.map { .object([("first_day", .string(dayText($0.first))), ("last_day", .string(dayText($0.last)))]) } ?? .null),
         ("total_all_time", .int(info.total)),
         ("all_switches_since", info.allSwitchesSince.map { .string(dayText($0)) } ?? .null),
+        ("window_switches_since", info.windowSwitchesSince.map { .string(dayText($0)) } ?? .null),
         ("paused", .bool(info.paused)),
         ("paused_since", info.pausedSince.map { .string(timeText($0)) } ?? .null),
         ("excluded_apps", .array(info.excluded.map(JSONValue.string))),
@@ -643,6 +650,7 @@ func statusTable(_ info: StatusInfo) -> String {
         ["记录范围", info.range.map { "\(dayText($0.first)) 至 \(dayText($0.last))" } ?? "暂无记录"],
         ["累计切换", formatCount(info.total) + " 次"],
         ["所有方式", info.allSwitchesSince.map { "自 \(dayText($0)) 起记录所有方式的切换，之前只有经梭影的" } ?? "还没有运行过记录所有方式切换的梭影"],
+        ["App 内换窗口", info.windowSwitchesSince.map { "自 \(dayText($0)) 起包括不经梭影的，之前只有经梭影的" } ?? "还没有运行过记录所有方式切换的梭影"],
         ["记录状态", info.paused ? pausedText : "正在记录"],
         ["排除的 App", info.excluded.isEmpty ? "无" : info.excluded.joined(separator: ", ")],
         ["保留时长", info.retention > 0 ? "\(info.retention) 个月" : "永久"],

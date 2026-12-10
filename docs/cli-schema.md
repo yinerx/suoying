@@ -4,8 +4,13 @@
 
 ## 统计口径
 
-- **切换次数**（`total`、`top_apps`、`by_*`、`top_pairs`、`directed_pairs`、`apps`）：前台 App 从 A 变成 B 记一次 A → B，不论方式（梭影、系统 ⌘Tab、Dock、点击窗口、Spotlight、Raycast 之类的快捷键等）。前后是同一个 App 不算；锁屏界面、屏保不算；暂停记录期间、排除名单里的 App（作为目标或来源）不算。经梭影完成的切换带上梭影的触发与确认方式，其余的 `trigger` / `confirm` 都是 `other`。梭影在同一个 App 的窗口之间切换（⌘` 等）前台不变，仍按梭影的提交记一次，计入 `same_app`。
+- **切换次数**（`total`、`top_apps`、`by_*`、`top_pairs`、`directed_pairs`、`apps`）：前台 App 从 A 变成 B 记一次 A → B，不论方式（梭影、系统 ⌘Tab、Dock、点击窗口、Spotlight、Raycast 之类的快捷键等）。**首次打开一个 App 并到前台也算一次**（A → 新 App）。锁屏界面、屏保不算；暂停记录期间、排除名单里的 App（作为目标或来源）不算。经梭影完成的切换带上梭影的触发与确认方式，其余的 `trigger` / `confirm` 都是 `other`。
+- **同一个 App 内的窗口切换**记为 A → A，计入 `total`、`same_app`、`by_hour`、`directed_pairs`（单独一组、只有一个方向）：
+  - 经梭影的（⌘`、⌘Tab 选同 App 的另一扇窗口）按梭影的提交记一次；
+  - 不经梭影的（系统 ⌘`、点击同一 App 的另一扇窗口、窗口菜单等）用辅助功能 API 读前台 App 的焦点窗口变化（`kAXFocusedWindowChangedNotification`），只认标准窗口（AXWindow / AXStandardWindow）之间的切换；对话框、sheet、浮动面板、新建窗口、因关闭或最小化被动挪过来的焦点、App 切换前后 0.6 秒内的重新聚焦都不算；梭影切完窗后的焦点变化不会再记一次。
+  - `top_pairs` 是两个不同 App 之间的往返，`from_apps` / `to_apps` 是别的 App，都不含 A → A。
 - **新旧数据**：旧版本只记经梭影的切换。数据库不迁移，新旧行结构相同、直接并存：`suoying status` 的 `all_switches_since` 是第一次运行新版本的日子，这一天起的数字包括所有方式，之前的日子只有经梭影的切换（`trigger` 没有 `other`）。跨这一天比较时数字会明显变大，属于口径变化。
+- 同一个 App 内的窗口切换：旧版本也记过经梭影的那部分（`hourly` 的 `same_app = 1` 行，`pair_daily` 里也有 A → A），新版本照常读出，所以旧日子的 ① 与 ③ 里也会出现，只是不含不经梭影的。`window_switches_since` 是开始记录不经梭影的那部分的日子。
 - **停留时长**（`dwell`）：见下文。
 
 ## 输出模式
@@ -62,7 +67,7 @@
 }
 ```
 
-- `same_app`：同一 App 内切窗口（来源与目标是同一个 App）的次数，已含在 `total` 里。
+- `same_app`：同一个 App 内切换窗口（A → A，含不经梭影的）的次数，已含在 `total` 里。
 - `by_trigger.key`：`cmd_tab`、`cmd_shift_tab`、`cmd_backtick`、`other`（不经梭影）。`by_confirm.key`：`release`（松开 ⌘）、`enter`（回车）、`mouse`（点击）、`other`（不经梭影）。
 - `peak_hour.weekday`：1 为周一，7 为周日。`top_pairs` 不分方向，A→B 与 B→A 合计（旧字段，保留兼容）。
 - `directed_pairs`：主窗口统计页「① 经常来回切换的 App」的数据，分方向、不合计。每组是同一对 App 的两个方向，次数较多的方向在前；某个方向没有切换时 `count` 为 0。组按「组内较大的那个方向」降序排列（一样时按两个方向的合计），最多 10 组。排除同一个 App 自己到自己。
@@ -84,7 +89,7 @@
 
 ## `suoying status`
 
-`running`、`pid`（梭影是否在运行）；`app_version`、`app_build`、`app_path`（梭影在运行时是正在运行的那一份，否则是命令行工具所在的 App）；`database`（`path`、`exists`、`size_bytes`、`schema_version`）；`recorded_range`（`first_day`、`last_day`，切换次数与停留时长合起来算）；`all_switches_since`（从哪一天起记录所有方式的切换，`null` 表示还没运行过新版本）；`total_all_time`；`paused`、`paused_since`；`excluded_apps`；`retention_months`（`null` 为永久保留）；`timezone`。
+`running`、`pid`（梭影是否在运行）；`app_version`、`app_build`、`app_path`（梭影在运行时是正在运行的那一份，否则是命令行工具所在的 App）；`database`（`path`、`exists`、`size_bytes`、`schema_version`）；`recorded_range`（`first_day`、`last_day`，切换次数与停留时长合起来算）；`all_switches_since`（从哪一天起记录所有方式的切换，`null` 表示还没运行过新版本）；`window_switches_since`（从哪一天起同一个 App 内的窗口切换也包括不经梭影的）；`total_all_time`；`paused`、`paused_since`；`excluded_apps`；`retention_months`（`null` 为永久保留）；`timezone`。
 
 ## 数据库结构版本
 

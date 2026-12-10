@@ -52,7 +52,7 @@ macOS 菜单栏小工具：按 `⌘Tab` 呼出多行大缩略图切换器，只�
 
 ## 切换统计
 
-- **口径**：前台 App 从 A 变成 B 记一次 A → B，不论方式（梭影、系统 ⌘Tab、Dock、点击窗口、Spotlight、Raycast 之类的快捷键等），由 `SwitcherCore/Stats/SwitchDetector.swift` 判定（监听 `NSWorkspace.didActivateApplicationNotification`）。前后同一个 App、锁屏界面与屏保不算。经梭影的切换只在前台变化时计一次，并带上触发方式（⌘Tab / ⌘⇧Tab / ⌘`）与确认方式（松开 ⌘ / 回车 / 鼠标），其余记为「其他方式」；梭影在同一个 App 的窗口之间切换前台不变，按梭影的提交记一次（同应用切窗）。旧版本只记经梭影的切换，旧数据不迁移，`settings.all_switches_since` 记下新口径从哪天开始。
+- **口径**：前台 App 从 A 变成 B 记一次 A → B，不论方式（梭影、系统 ⌘Tab、Dock、点击窗口、Spotlight、Raycast 之类的快捷键等），由 `SwitcherCore/Stats/SwitchDetector.swift` 判定（监听 `NSWorkspace.didActivateApplicationNotification`）。首次打开 App 并到前台也算一次；锁屏界面与屏保不算。经梭影的切换只在前台变化时计一次，并带上触发方式（⌘Tab / ⌘⇧Tab / ⌘`）与确认方式（松开 ⌘ / 回车 / 鼠标），其余记为「其他方式」。同一个 App 内的窗口切换记为 A → A：经梭影的按提交记；不经梭影的复用辅助功能权限，由 `SwitcherCore/Stats/WindowSwitchDetector.swift` 按前台 App 的焦点窗口变化判定（只认标准窗口之间，过滤对话框、面板、新建 / 关闭 / 最小化窗口与 App 切换带来的重新聚焦），两者不重复。旧版本只记经梭影的切换，旧数据不迁移，`settings.all_switches_since` 记下新口径从哪天开始。
 - **停留时长**：每个 App 在前台的时长与切入次数。与切换次数同样监听 `NSWorkspace.didActivateApplicationNotification`，包括所有切到前台的方式（含梭影自己）；锁屏（`com.apple.screenIsLocked` 分布式通知）、显示器休眠、系统睡眠、切换到别的用户、暂停记录期间、排除的 App 都不计；键鼠无操作满 5 分钟从最后一次操作起回溯不计，但前台 App 持有阻止显示器休眠的电源断言（`IOPMCopyAssertionsByProcess`，例如正在播放视频）时照常计时。跨小时、跨午夜按本地时间切开。计时逻辑在 `SwitcherCore/Stats/DwellTracker.swift`。
 - **存储**：`~/Library/Application Support/Suoying/stats.sqlite`（系统 SQLite3，WAL，结构版本 2）。只存按小时 × App 的聚合（`hourly`、`pair_daily`、`dwell_hourly`、`app_meta`），不存逐条事件，不存窗口标题和网址。先进内存，每 30 秒、系统休眠前、退出前批量落盘。旧库打开时自动补 `dwell_hourly` 表，已有数据不动。
 - **数据与隐私**：暂停记录（统计页工具栏、本页、菜单栏三处入口）、排除 App（既不记为目标也不记为来源）、保留时长（永久 / 3 / 6 / 12 个月）、导出 CSV（切换明细、切换汇总、停留时长，UTF-8 带 BOM）、清除全部或某天之前（二次确认，可先导出）。

@@ -28,8 +28,21 @@ public enum FullScreenWindows {
         options: FilterOptions
     ) -> [WindowCandidate] {
         guard !options.fullScreenFrames.isEmpty else { return [] }
+        let qualified = qualifiedWindows(servers: servers, apps: apps, matchedWindowIDs: matchedWindowIDs, options: options)
+        var picker = IdentityPicker(remembered: remembered, titled: titledScreens(qualified), knownProbeIDs: knownProbeIDs)
+        return qualified.compactMap { entry -> WindowCandidate? in
+            let (server, app) = entry
+            guard let identity = picker.identity(for: server) else { return nil }
+            return WindowCandidate(probe: probe(for: server, identity: identity), app: app, server: server)
+        }
+    }
+
+    /// 按 z 序（前面的在前）筛出没被 AX 配对、符合全屏条件的窗口。
+    private static func qualifiedWindows(
+        servers: [ServerWindow], apps: [AppDescriptor], matchedWindowIDs: Set<UInt32>, options: FilterOptions
+    ) -> [(ServerWindow, AppDescriptor)] {
         let appsByPID = Dictionary(apps.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
-        let qualified = servers
+        return servers
             .sorted { $0.zIndex < $1.zIndex }
             .compactMap { server -> (ServerWindow, AppDescriptor)? in
                 guard !matchedWindowIDs.contains(server.windowID),
@@ -37,29 +50,43 @@ public enum FullScreenWindows {
                       qualifies(server, app: app, options: options) else { return nil }
                 return (server, app)
             }
-        // 同一应用同一块屏幕上已有带标题的全屏窗口时，空标题的才当作占位窗口。
-        // 不能一概丢空标题：网页全屏视频之类的独立全屏窗口在 CG 里可能就没有标题。
-        let titled = Set(qualified.compactMap { entry -> ScreenKey? in
+    }
+
+    /// 同一应用同一块屏幕上已有带标题的全屏窗口时，空标题的才当作占位窗口。
+    /// 不能一概丢空标题：网页全屏视频之类的独立全屏窗口在 CG 里可能就没有标题。
+    private static func titledScreens(_ qualified: [(ServerWindow, AppDescriptor)]) -> Set<ScreenKey> {
+        Set(qualified.compactMap { entry -> ScreenKey? in
             (entry.0.title ?? "").isEmpty ? nil : ScreenKey(pid: entry.0.pid, bounds: entry.0.bounds)
         })
+    }
+
+    /// 给每扇窗口定身份并去重（按 z 序依次调用，前面的优先）。
+    private struct IdentityPicker {
+        let remembered: [UInt32: WindowIdentity]
+        let titled: Set<ScreenKey>
+        let knownProbeIDs: Set<WindowIdentity>
         var seenIdentities = Set<WindowIdentity>()
         var seenUnremembered = Set<HelperKey>()
-        return qualified.compactMap { entry -> WindowCandidate? in
-            let (server, app) = entry
+
+        mutating func identity(for server: ServerWindow) -> WindowIdentity? {
             let identity: WindowIdentity
             if let known = remembered[server.windowID] {
                 // AX 验证过的真窗口：只按身份去重，同名同尺寸的两扇也都列出。
                 identity = known
             } else {
-                let screen = ScreenKey(pid: server.pid, bounds: server.bounds)
-                if server.title == "", titled.contains(screen) { return nil }
-                // 没记过的：同一应用同名同尺寸的多扇（全屏辅助窗口之类）只留最前面那扇。
-                guard seenUnremembered.insert(HelperKey(screen: screen, title: server.title)).inserted
-                else { return nil }
-                identity = .serverOnly(pid: server.pid, windowID: server.windowID)
+                guard let fresh = unrememberedIdentity(for: server) else { return nil }
+                identity = fresh
             }
             guard !knownProbeIDs.contains(identity), seenIdentities.insert(identity).inserted else { return nil }
-            return WindowCandidate(probe: probe(for: server, identity: identity), app: app, server: server)
+            return identity
+        }
+
+        /// 没记过的：空标题的占位窗口跳过；同一应用同名同尺寸的多扇（全屏辅助窗口之类）只留最前面那扇。
+        private mutating func unrememberedIdentity(for server: ServerWindow) -> WindowIdentity? {
+            let screen = ScreenKey(pid: server.pid, bounds: server.bounds)
+            if server.title == "", titled.contains(screen) { return nil }
+            guard seenUnremembered.insert(HelperKey(screen: screen, title: server.title)).inserted else { return nil }
+            return .serverOnly(pid: server.pid, windowID: server.windowID)
         }
     }
 

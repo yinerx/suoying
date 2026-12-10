@@ -207,4 +207,59 @@ final class KeyEventRouterTests: XCTestCase {
         router.endSession(generation: 2)
         XCTAssertFalse(router.isSessionActive)
     }
+
+    // MARK: - 拆分 handleActiveKeyDown 后的分支覆盖
+
+    func testInSessionGraveFollowsSameAppToggleAndShiftReverses() {
+        var enabled = KeyEventRouter(sameAppHotkeyEnabled: true)
+        _ = enabled.handleKeyDown(keyCode: KeyCode.tab, modifiers: .command, isAutorepeat: false)
+        XCTAssertEqual(
+            enabled.handleKeyDown(keyCode: KeyCode.grave, modifiers: [.command, .shift], isAutorepeat: false),
+            KeyEventDecision(consume: true, action: .trigger(direction: .backward, scope: .frontApp), sessionGeneration: 1)
+        )
+        var disabled = KeyEventRouter(sameAppHotkeyEnabled: false)
+        _ = disabled.handleKeyDown(keyCode: KeyCode.tab, modifiers: .command, isAutorepeat: false)
+        XCTAssertEqual(
+            disabled.handleKeyDown(keyCode: KeyCode.grave, modifiers: .command, isAutorepeat: false),
+            KeyEventDecision(consume: true), "关掉同应用开关时会话中的 ⌘` 只吞掉"
+        )
+        XCTAssertTrue(disabled.isSessionActive)
+    }
+
+    func testKeypadEnterConfirmsAndEndingKeysIgnoreAutorepeat() {
+        var router = KeyEventRouter()
+        _ = router.handleKeyDown(keyCode: KeyCode.tab, modifiers: .command, isAutorepeat: false)
+        XCTAssertEqual(
+            router.handleKeyDown(keyCode: KeyCode.escape, modifiers: .command, isAutorepeat: true),
+            KeyEventDecision(consume: true)
+        )
+        XCTAssertEqual(
+            router.handleKeyDown(keyCode: KeyCode.returnKey, modifiers: .command, isAutorepeat: true),
+            KeyEventDecision(consume: true)
+        )
+        XCTAssertTrue(router.isSessionActive, "连发的 Esc / 回车不结束会话")
+        XCTAssertEqual(
+            router.handleKeyDown(keyCode: KeyCode.keypadEnter, modifiers: .command, isAutorepeat: false),
+            KeyEventDecision(consume: true, action: .confirm, sessionGeneration: 1)
+        )
+        XCTAssertFalse(router.isSessionActive)
+    }
+
+    func testArrowAutorepeatKeepsMoving() {
+        var router = KeyEventRouter()
+        _ = router.handleKeyDown(keyCode: KeyCode.tab, modifiers: .command, isAutorepeat: false)
+        XCTAssertEqual(
+            router.handleKeyDown(keyCode: KeyCode.downArrow, modifiers: .command, isAutorepeat: true),
+            KeyEventDecision(consume: true, action: .moveRow(.forward), sessionGeneration: 1)
+        )
+    }
+
+    func testSessionEventMapping() {
+        XCTAssertEqual(KeyEventAction.move(.backward).sessionEvent, .move(.backward))
+        XCTAssertEqual(KeyEventAction.confirm.sessionEvent, .confirm)
+        XCTAssertEqual(KeyEventAction.cancel.sessionEvent, .cancel)
+        XCTAssertEqual(KeyEventAction.modifierReleased.sessionEvent, .modifierReleased)
+        XCTAssertNil(KeyEventAction.moveRow(.forward).sessionEvent, "要先算列数，由平台层处理")
+        XCTAssertNil(KeyEventAction.trigger(direction: .forward, scope: .allApps).sessionEvent)
+    }
 }

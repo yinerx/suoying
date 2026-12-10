@@ -71,25 +71,17 @@ final class SwitcherController {
 
     // MARK: - 事件入口
 
+    /// `trigger` 可能开新会话，单独处理；其余动作只对当前会话（代数一致）生效。
     private func handleHotkeyAction(_ action: KeyEventAction, generation: UInt64) {
-        switch action {
-        case let .trigger(direction, scope):
+        if case let .trigger(direction, scope) = action {
             trigger(direction, scope: scope, generation: generation)
-        case let .move(direction):
-            guard state.isActive, generation == activeGeneration else { return }
-            send(.move(direction))
-        case let .moveRow(direction):
-            guard state.isActive, generation == activeGeneration else { return }
+            return
+        }
+        guard state.isActive, generation == activeGeneration else { return }
+        if case let .moveRow(direction) = action {
             moveRow(direction)
-        case .confirm:
-            guard state.isActive, generation == activeGeneration else { return }
-            send(.confirm)
-        case .cancel:
-            guard state.isActive, generation == activeGeneration else { return }
-            send(.cancel)
-        case .modifierReleased:
-            guard state.isActive, generation == activeGeneration else { return }
-            send(.modifierReleased)
+        } else if let event = action.sessionEvent {
+            send(event)
         }
     }
 

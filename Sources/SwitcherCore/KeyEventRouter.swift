@@ -36,6 +36,17 @@ public enum KeyEventAction: Equatable, Sendable {
     case confirm
     case cancel
     case modifierReleased
+
+    /// 会话进行中可以直接交给状态机的动作。`trigger`（可能开新会话）与 `moveRow`（要先算列数）由平台层单独处理，返回 nil。
+    public var sessionEvent: SwitcherEvent? {
+        switch self {
+        case let .move(direction): return .move(direction)
+        case .confirm: return .confirm
+        case .cancel: return .cancel
+        case .modifierReleased: return .modifierReleased
+        case .trigger, .moveRow: return nil
+        }
+    }
 }
 
 /// 单次系统键盘事件的裁决结果。
@@ -147,33 +158,40 @@ public struct KeyEventRouter: Equatable, Sendable {
 
         let gen = sessionGeneration
         swallowedKeyCodes.insert(keyCode)
+        if let action = navigationAction(keyCode: keyCode, modifiers: modifiers) {
+            return KeyEventDecision(consume: true, action: action, sessionGeneration: gen)
+        }
+        if let action = Self.endingAction(for: keyCode) {
+            // 按住 Esc / 回车的自动连发：只吞掉，不重复结束会话。
+            guard !isAutorepeat else { return KeyEventDecision(consume: true) }
+            isSessionActive = false
+            return KeyEventDecision(consume: true, action: action, sessionGeneration: gen)
+        }
+        // 会话期间所有其他 ⌘+键（如 ⌘Q / ⌘W / ⌘H / ⌘M 等）全部拦截吞掉，防止穿透误操作前台 App。
+        return KeyEventDecision(consume: true)
+    }
 
+    /// 会话中的导航键：Tab / ⌘`（开着同应用开关时）继续触发，← → 在卡片间移动，↑ ↓ 换行。自动连发照常生效。
+    private func navigationAction(keyCode: UInt16, modifiers: KeyModifiers) -> KeyEventAction? {
+        if let scope = triggerScope(for: keyCode) {
+            let direction: MoveDirection = modifiers.contains(.shift) ? .backward : .forward
+            return .trigger(direction: direction, scope: scope)
+        }
         switch keyCode {
-        case KeyCode.tab:
-            let direction: MoveDirection = modifiers.contains(.shift) ? .backward : .forward
-            return KeyEventDecision(consume: true, action: .trigger(direction: direction, scope: .allApps), sessionGeneration: gen)
-        case KeyCode.grave where sameAppHotkeyEnabled:
-            let direction: MoveDirection = modifiers.contains(.shift) ? .backward : .forward
-            return KeyEventDecision(consume: true, action: .trigger(direction: direction, scope: .frontApp), sessionGeneration: gen)
-        case KeyCode.leftArrow:
-            return KeyEventDecision(consume: true, action: .move(.backward), sessionGeneration: gen)
-        case KeyCode.rightArrow:
-            return KeyEventDecision(consume: true, action: .move(.forward), sessionGeneration: gen)
-        case KeyCode.upArrow:
-            return KeyEventDecision(consume: true, action: .moveRow(.backward), sessionGeneration: gen)
-        case KeyCode.downArrow:
-            return KeyEventDecision(consume: true, action: .moveRow(.forward), sessionGeneration: gen)
-        case KeyCode.escape:
-            guard !isAutorepeat else { return KeyEventDecision(consume: true) }
-            isSessionActive = false
-            return KeyEventDecision(consume: true, action: .cancel, sessionGeneration: gen)
-        case KeyCode.returnKey, KeyCode.keypadEnter:
-            guard !isAutorepeat else { return KeyEventDecision(consume: true) }
-            isSessionActive = false
-            return KeyEventDecision(consume: true, action: .confirm, sessionGeneration: gen)
-        default:
-            // 会话期间所有其他 ⌘+键（如 ⌘Q / ⌘W / ⌘H / ⌘M 等）全部拦截吞掉，防止穿透误操作前台 App。
-            return KeyEventDecision(consume: true)
+        case KeyCode.leftArrow: return .move(.backward)
+        case KeyCode.rightArrow: return .move(.forward)
+        case KeyCode.upArrow: return .moveRow(.backward)
+        case KeyCode.downArrow: return .moveRow(.forward)
+        default: return nil
+        }
+    }
+
+    /// 结束会话的键：Esc 取消，回车与小键盘回车确认。
+    private static func endingAction(for keyCode: UInt16) -> KeyEventAction? {
+        switch keyCode {
+        case KeyCode.escape: return .cancel
+        case KeyCode.returnKey, KeyCode.keypadEnter: return .confirm
+        default: return nil
         }
     }
 

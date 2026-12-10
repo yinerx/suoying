@@ -95,8 +95,8 @@ private struct DetailBody: View {
                 }
             }
             HStack(alignment: .top, spacing: 14) {
-                FlowCard(title: "最常从哪里切来", trailing: "来源 App", apps: report.sources)
-                FlowCard(title: "切走之后去哪", trailing: "去向 App", apps: report.destinations)
+                FlowCard(title: "最常从哪里切来", trailing: "来源 App", apps: report.sources, selfBundleID: report.appFilter)
+                FlowCard(title: "切走之后去哪", trailing: "去向 App", apps: report.destinations, selfBundleID: report.appFilter)
                 Card("触发方式") {
                     VStack(spacing: 7) {
                         BreakdownRow(color: Theme.cinnabar, label: "⌘Tab", count: report.triggers[.commandTab] ?? 0, total: report.total)
@@ -133,10 +133,16 @@ private struct DetailBody: View {
     }
 }
 
+/// 来源 / 去向。这个 App 自己（a → a，同一个 App 内的窗口切换）写成「↻ App 内切换窗口」，与统计页 ① 一致。
+/// 每次在 App 内换窗口既是「从它切来」也是「切到它」，所以两张卡各列一行、次数相同；卡片底部注明是同一批次数，
+/// 免得被看成两种不同的来回。
 private struct FlowCard: View {
     let title: String
     let trailing: String
     let apps: [AppCount]
+    let selfBundleID: String?
+
+    static let sameAppNote = "「App 内切换窗口」是同一批次数：每次在这个 App 内换窗口，既是从它切来，也是切到它，两边各列一次。"
 
     var body: some View {
         let maxCount = apps.first?.count ?? 1
@@ -147,10 +153,53 @@ private struct FlowCard: View {
             } else {
                 VStack(spacing: 2) {
                     ForEach(apps) { app in
-                        RankRow(rank: nil, app: app, color: colors[app.bundleID] ?? SeriesColors.other, maxCount: maxCount, showChange: false)
+                        row(app, color: colors[app.bundleID] ?? SeriesColors.other, maxCount: maxCount)
                     }
+                }
+                if apps.contains(where: { $0.bundleID == selfBundleID }) {
+                    Text(Self.sameAppNote)
+                        .font(.system(size: 10.5)).foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
+    }
+
+    @ViewBuilder private func row(_ app: AppCount, color: Color, maxCount: Int) -> some View {
+        if app.bundleID == selfBundleID {
+            SameAppFlowRow(app: app, color: color, maxCount: maxCount)
+        } else {
+            RankRow(rank: nil, app: app, color: color, maxCount: maxCount, showChange: false)
+        }
+    }
+}
+
+/// 来源 / 去向里的 a → a 一行：图标、「↻ App 内切换窗口」、细条、次数、占比。
+private struct SameAppFlowRow: View {
+    let app: AppCount
+    let color: Color
+    let maxCount: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            AppIconView(bundleID: app.bundleID, size: 22)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 10, weight: .medium)).foregroundStyle(.tertiary)
+                    Text("App 内切换窗口").font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Spacer()
+                    Text(app.count.formatted()).font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                    Text("次").font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+                ProportionBar(fraction: Double(app.count) / Double(max(maxCount, 1)), color: color, height: 4)
+            }
+            Text(Formatters.percent(app.share))
+                .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+                .frame(width: 46, alignment: .trailing)
+        }
+        .padding(.vertical, 4)
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("在 \(app.name) 内切换窗口，\(app.count) 次，占 \(Formatters.percent(app.share))")
     }
 }

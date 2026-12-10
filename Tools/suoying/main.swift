@@ -394,22 +394,36 @@ func dwellTable(_ dwell: [AppDwell]) -> String {
 }
 
 func appTables(_ report: StatsReport, top: Int?, compare: Bool) -> [String] {
-    if report.appFilter != nil {
-        return [
-            table(["从哪里切来", "次数", "占比"], report.sources.map { [truncate($0.name, 28), formatCount($0.count), percent($0.share)] }, rightAligned: [1, 2]),
+    if let app = report.appFilter {
+        var lines = [
+            table(["从哪里切来", "次数", "占比"], report.sources.map { flowRow($0, app: app) }, rightAligned: [1, 2]),
             "",
-            table(["切走之后去哪", "次数", "占比"], report.destinations.map { [truncate($0.name, 28), formatCount($0.count), percent($0.share)] }, rightAligned: [1, 2]),
+            table(["切走之后去哪", "次数", "占比"], report.destinations.map { flowRow($0, app: app) }, rightAligned: [1, 2]),
         ]
+        if report.sources.contains(where: { $0.bundleID == app }) || report.destinations.contains(where: { $0.bundleID == app }) {
+            lines.append(dim("「App 内切换窗口」是同一批次数：每次在这个 App 内换窗口，既是从它切来，也是切到它，两边各列一次。"))
+        }
+        return lines
     }
     var lines = appRanking(report, top: top, compare: compare)
     if let pair = report.pairs.first {
         lines.append("")
-        lines.append("最常往返：\(pair.first.name) ⇄ \(pair.second.name)，共 \(formatCount(pair.count)) 次")
+        lines.append("最常往返：" + pairText(pair) + "，共 \(formatCount(pair.count)) 次")
     }
     if let peak = report.peak {
         lines.append("最忙时段：\(Formatters.weekdayNames[peak.weekday]) \(peak.hour):00 至 \(peak.hour + 1):00（\(formatCount(peak.count)) 次）")
     }
     return lines
+}
+
+/// 来源 / 去向的一行：这个 App 自己（a → a）写「↻ App 内切换窗口」。
+func flowRow(_ entry: AppCount, app: String) -> [String] {
+    let name = entry.bundleID == app ? "↻ App 内切换窗口" : truncate(entry.name, 28)
+    return [name, formatCount(entry.count), percent(entry.share)]
+}
+
+func pairText(_ pair: PairCount) -> String {
+    pair.isSameApp ? "\(pair.first.name) ↻ App 内切换窗口" : "\(pair.first.name) ⇄ \(pair.second.name)"
 }
 
 func appRanking(_ report: StatsReport, top: Int?, compare: Bool) -> [String] {

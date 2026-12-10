@@ -92,7 +92,9 @@ struct OverviewPage: View {
         }
         text += "。最常切到 \(top.name)（\(top.count.formatted()) 次）"
         if let pair = week.pairs.first {
-            text += "，最常在 \(pair.first.name) 和 \(pair.second.name) 之间来回（\(pair.count.formatted()) 次）"
+            text += pair.isSameApp
+                ? "，最常在 \(pair.first.name) 内切换窗口（\(pair.count.formatted()) 次）"
+                : "，最常在 \(pair.first.name) 和 \(pair.second.name) 之间来回（\(pair.count.formatted()) 次）"
         }
         return text + "。"
     }

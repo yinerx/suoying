@@ -241,7 +241,7 @@ struct PrivacyPage: View {
                             .paperSwitch()
                     }
                     Divider()
-                    Text("记录：每次前台 App 的切换（任何方式：梭影、系统 ⌘Tab、Dock、点击窗口、Raycast 之类的快捷键等），存目标与来源 App 的 bundle id 和名称、精确到小时的时间，经梭影的切换另记触发与确认方式；每个 App 在前台的停留时长与切入次数（按小时汇总）。停留时长在锁屏、显示器休眠、系统睡眠、暂停记录期间不计；键鼠无操作满 5 分钟不计，但前台 App 阻止显示器休眠（如正在播放视频）时照常计。不记录：窗口标题、网址、窗口内容。")
+                    Text("记录：每次前台 App 的切换（任何方式：梭影、系统 ⌘Tab、Dock、点击窗口、Raycast 之类的快捷键，首次打开 App 并到前台也算一次），以及同一个 App 内的窗口切换（记为 A → A；不经梭影的靠辅助功能权限读焦点窗口变化，新建、关闭、最小化窗口和弹出的对话框不算），存目标与来源 App 的 bundle id 和名称、精确到小时的时间，经梭影的切换另记触发与确认方式；每个 App 在前台的停留时长与切入次数（按小时汇总）。停留时长在锁屏、显示器休眠、系统睡眠、暂停记录期间不计；键鼠无操作满 5 分钟不计，但前台 App 阻止显示器休眠（如正在播放视频）时照常计。不记录：窗口标题、网址、窗口内容。")
                         .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     HStack {

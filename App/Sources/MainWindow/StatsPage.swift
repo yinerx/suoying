@@ -161,7 +161,7 @@ struct StatsPage: View {
     }
 
     private var subtitle: String {
-        "\(Formatters.periodTitle(model.period)) · \(Formatters.relativePeriodName(model.period)) · 所有方式的切换（梭影、系统 ⌘Tab、Dock、快捷键等）"
+        "\(Formatters.periodTitle(model.period)) · \(Formatters.relativePeriodName(model.period)) · 所有方式的切换（含首次打开 App、App 内换窗口）"
     }
 }
 
@@ -214,7 +214,7 @@ private struct StatsCards: View {
 
 // MARK: - ① 经常来回切换的 App
 
-/// 每对 App 两行单向箭头：A → B、B → A 各自计数，不显示合计。按天 / 周 / 月汇总，跟随上方周期。
+/// 每对 App 两行单向箭头：A → B、B → A 各自计数，不显示合计；同一个 App 内的窗口切换单独一行。按天 / 周 / 月汇总，跟随上方周期。
 private struct PairGroupsCard: View {
     let groups: [PairGroup]
     let period: StatsPeriod
@@ -224,7 +224,7 @@ private struct PairGroupsCard: View {
     var body: some View {
         Card("① 经常来回切换的 App", trailing: "\(Formatters.relativePeriodName(period)) · 按 天/周/月 跟随上方", fillsHeight: true) {
             if groups.isEmpty {
-                EmptyStatsView(text: "这段时间还没有在两个 App 之间切换")
+                EmptyStatsView(text: "这段时间还没有切换记录")
             } else {
                 let maxCount = max(groups.map(\.maxCount).max() ?? 1, 1)
                 VStack(spacing: 7) {
@@ -251,26 +251,42 @@ private struct PairGroupsCard: View {
 }
 
 /// 一行：来源图标与名称 → 目标图标与名称、细条（目标 App 的主色）、次数。
+/// 同一个 App 内的窗口切换（a → a）写成「Chrome ↻ App 内切换窗口」，单独一组。
 private struct DirectedPairLine: View {
     let pair: DirectedPair
     let maxCount: Int
     let color: Color
 
+    private var isSameApp: Bool { pair.from == pair.to }
+
     var body: some View {
         HStack(spacing: 7) {
             AppNameLabel(bundleID: pair.from.bundleID, name: pair.from.name)
                 .frame(width: 92, alignment: .leading)
-            Image(systemName: "arrow.right")
+            Image(systemName: isSameApp ? "arrow.triangle.2.circlepath" : "arrow.right")
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.tertiary)
-            AppNameLabel(bundleID: pair.to.bundleID, name: pair.to.name)
-                .frame(width: 92, alignment: .leading)
+            target.frame(width: 92, alignment: .leading)
             ProportionBar(fraction: Double(pair.count) / Double(maxCount), color: color)
             CountText(value: pair.count.formatted(), unit: "次", width: 36)
         }
         .frame(height: 22)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("从 \(pair.from.name) 切到 \(pair.to.name)，\(pair.count) 次")
+        .accessibilityLabel(accessibilityText)
+    }
+
+    @ViewBuilder private var target: some View {
+        if isSameApp {
+            Text("App 内切换窗口").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+        } else {
+            AppNameLabel(bundleID: pair.to.bundleID, name: pair.to.name)
+        }
+    }
+
+    private var accessibilityText: String {
+        isSameApp
+            ? "在 \(pair.from.name) 内切换窗口，\(pair.count) 次"
+            : "从 \(pair.from.name) 切到 \(pair.to.name)，\(pair.count) 次"
     }
 }
 
@@ -425,7 +441,7 @@ private struct MoreToggle: View {
 // MARK: - ③ 单个 App 的一天切换
 
 /// 选一个 App 和一天，按小时（0 至 23 点）显示切到它的次数。日期默认今天，不跟随上方周期。
-/// 口径：从别的 App 切到它，不含同应用切窗（见 `DaySwitches`）。
+/// 口径：所有切到它的次数，含同一个 App 内的窗口切换（见 `DaySwitches`）。
 private struct DaySwitchCard: View {
     @ObservedObject var model: MainModel
     let day: DaySwitches
@@ -440,7 +456,7 @@ private struct DaySwitchCard: View {
                     .frame(height: 210)
                     .padding(.top, 6)
             } else {
-                EmptyStatsView(text: "这一天还没有从别的 App 切过来的记录")
+                EmptyStatsView(text: "这一天还没有切换记录")
             }
         }
     }

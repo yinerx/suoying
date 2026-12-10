@@ -17,7 +17,8 @@ public struct SwitcherCommit: Equatable, Sendable {
 
 /// 切换判定（纯逻辑）：前台 App 从 A 变成 B 就是一次 A → B，不论方式。
 ///
-/// - 前后是同一个 App 不算；
+/// - 首次打开一个 App 并到前台也算一次（A → 新 App）；
+/// - 前台 App 没变不在这里算；同一个 App 内的窗口切换（A → A）由 `WindowSwitchDetector` 与梭影的提交计数；
 /// - 梭影自己的跨 App 切换也只在前台变化时计一次（`noteCommit` 只给这次变化补上触发与确认方式，不单独计数），不会重复；
 /// - 锁屏界面、屏保这类系统进程（`ignoredBundleIDs`）当作没有发生，解锁回到原 App 不会凭空多出两次切换；
 /// - 梭影的切换面板是不激活本 App 的浮动面板，正常不会让梭影成为前台 App；万一会话期间梭影被激活

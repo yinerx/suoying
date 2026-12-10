@@ -14,9 +14,13 @@ public struct DirectedPair: Equatable, Identifiable, Sendable {
 }
 
 /// 同一对 App 的两个方向。两行紧挨着显示，各自计数，不合计。
+/// 同一个 App 内的窗口切换（a → a）单独成组，只有一行。
 public struct PairGroup: Equatable, Identifiable, Sendable {
-    /// 两行：次数较多的方向在前，一样多时按 bundle id 排。某个方向没有切换时那一行是 0 次。
+    /// 两个 App：两行，次数较多的方向在前，一样多时按 bundle id 排；某个方向没有切换时那一行是 0 次。
+    /// 同一个 App 内：一行 a → a。
     public let rows: [DirectedPair]
+    /// 同一个 App 内的窗口切换。
+    public var isSameApp: Bool { rows.count == 1 && rows[0].from == rows[0].to }
     public var id: String { rows.map(\.from.bundleID).sorted().joined(separator: "|") }
     /// 组内次数较大的那个方向，用来给组排序。
     public var maxCount: Int { rows.map(\.count).max() ?? 0 }
@@ -29,13 +33,13 @@ public enum PairGroupAggregator {
         let to: String
     }
 
-    /// 从 `pair_daily`（按方向、按天）汇总成 App 对。排除同一个 App 自己到自己。
+    /// 从 `pair_daily`（按方向、按天）汇总成 App 对。同一个 App 内的窗口切换（a → a）单独成组、只有一行。
     ///
-    /// 组的排序（暂定，待银耳确认）：按组内次数较大的那个方向降序；一样时按两个方向的合计降序，再按 id，保证顺序稳定。
+    /// 组的排序：按组内次数较大的那个方向降序（a → a 组就是它的次数）；一样时按合计降序，再按 id，保证顺序稳定。
     /// 界面上不显示合计。
     public static func groups(pairs: [PairRow], names: [String: String], limit: Int? = nil) -> [PairGroup] {
         var totals: [Key: Int] = [:]
-        for pair in pairs where pair.fromBundleID != pair.toBundleID {
+        for pair in pairs {
             totals[Key(from: pair.fromBundleID, to: pair.toBundleID), default: 0] += pair.count
         }
         var seen = Set<Key>()
@@ -44,12 +48,17 @@ public enum PairGroupAggregator {
             let a = min(key.from, key.to)
             let b = max(key.from, key.to)
             guard seen.insert(Key(from: a, to: b)).inserted else { continue }
-            let forward = DirectedPair(from: ref(a, names), to: ref(b, names), count: totals[Key(from: a, to: b)] ?? 0)
-            let backward = DirectedPair(from: ref(b, names), to: ref(a, names), count: totals[Key(from: b, to: a)] ?? 0)
-            groups.append(PairGroup(rows: backward.count > forward.count ? [backward, forward] : [forward, backward]))
+            groups.append(group(a, b, totals: totals, names: names))
         }
         let sorted = groups.sorted(by: ranksBefore)
         return limit.map { Array(sorted.prefix($0)) } ?? sorted
+    }
+
+    private static func group(_ a: String, _ b: String, totals: [Key: Int], names: [String: String]) -> PairGroup {
+        let forward = DirectedPair(from: ref(a, names), to: ref(b, names), count: totals[Key(from: a, to: b)] ?? 0)
+        guard a != b else { return PairGroup(rows: [forward]) }
+        let backward = DirectedPair(from: ref(b, names), to: ref(a, names), count: totals[Key(from: b, to: a)] ?? 0)
+        return PairGroup(rows: backward.count > forward.count ? [backward, forward] : [forward, backward])
     }
 
     static func ranksBefore(_ lhs: PairGroup, _ rhs: PairGroup) -> Bool {
@@ -107,10 +116,10 @@ public enum DwellFormat {
 
 /// 某一天切到某个 App 的次数，按小时 0 至 23 点。
 ///
-/// 口径：只算「从别的 App 切到它」，不含 `same_app = 1`（⌘` 或 ⌘Tab 在同一个 App 的窗口之间切换）。
+/// 口径：所有切到它的次数，包括同一个 App 内的窗口切换（`same_app = 1`，a → a）。
 public struct DaySwitches: Equatable, Sendable {
     public let dayKey: Int
-    /// 当天被切到过的 App（同样不含同应用切窗），按次数从多到少。App 选择器的候选项。
+    /// 当天被切到过的 App（含同一个 App 内的窗口切换），按次数从多到少。App 选择器的候选项。
     public let apps: [AppCount]
     /// 实际显示的 App：选中的 App 当天有记录就用它，否则用当天次数最多的；当天没有记录为 nil。
     public let bundleID: String?
@@ -120,9 +129,9 @@ public struct DaySwitches: Equatable, Sendable {
     public var total: Int { hours.reduce(0, +) }
 
     public static func make(rows: [HourlyRow], dayKey: Int, preferred: String?, names: [String: String]) -> DaySwitches {
-        let crossApp = rows.filter { $0.day == dayKey && !$0.sameApp }
+        let dayRows = rows.filter { $0.day == dayKey }
         var perApp: [String: Int] = [:]
-        for row in crossApp { perApp[row.bundleID, default: 0] += row.count }
+        for row in dayRows { perApp[row.bundleID, default: 0] += row.count }
         let sum = perApp.values.reduce(0, +)
         let apps = perApp.map { id, count in
             AppCount(bundleID: id, name: StatsNames.display(id, names), count: count,
@@ -131,7 +140,7 @@ public struct DaySwitches: Equatable, Sendable {
         .sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
         let chosen = apps.contains { $0.bundleID == preferred } ? preferred : apps.first?.bundleID
         var hours = Array(repeating: 0, count: 24)
-        for row in crossApp where row.bundleID == chosen && (0..<24).contains(row.hour) {
+        for row in dayRows where row.bundleID == chosen && (0..<24).contains(row.hour) {
             hours[row.hour] += row.count
         }
         return DaySwitches(dayKey: dayKey, apps: apps, bundleID: chosen, hours: hours)

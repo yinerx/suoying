@@ -75,6 +75,10 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(batch.hourly.count, 2)
         XCTAssertEqual(batch.pairs.count, 2)
         XCTAssertTrue(batch.hourly.keys.contains { $0.sameApp && $0.trigger == .commandBacktick })
+        XCTAssertNotNil(
+            batch.pairs.keys.first { $0.from == chrome.bundleID && $0.to == chrome.bundleID },
+            "App 内切换窗口同时记进 pair_daily 的 a → a（统计页 ① 用）"
+        )
     }
 
     // MARK: 数据库 + 聚合

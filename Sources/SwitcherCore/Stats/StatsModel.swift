@@ -4,7 +4,8 @@ import Foundation
 ///
 /// 口径：一次切换 = 前台 App 从 A 变成 B（任何方式：梭影、系统 ⌘Tab、Dock、点击窗口、Spotlight、
 /// Raycast 之类的快捷键等），由 `SwitchDetector` 判定；经梭影完成的切换带上梭影的触发与确认方式，其余记为「其他方式」。
-/// 例外：梭影在同一个 App 的窗口之间切换（⌘` 等）前台 App 不变，只有梭影知道，仍按提交记一次（same_app = 1）。
+/// 同一个 App 内的窗口切换也是一次切换，记为 a → a（same_app = 1，同时进 pair_daily）：经梭影的按提交记，
+/// 不经梭影的由 `WindowSwitchDetector` 按 AX 焦点窗口变化判定，两者不重复。
 /// 旧版本只记经梭影的切换，旧数据不迁移，与新数据并存（见 docs/cli-schema.md）。
 
 /// 会话是怎么开始的。数值写进数据库，只能新增，不能改。
@@ -89,7 +90,8 @@ public struct SwitchRecord: Equatable, Sendable {
         self.confirm = confirm
     }
 
-    /// 来源与目标是同一个 App：⌘` 同应用切窗，或 ⌘Tab 切到同 App 的另一扇窗口。
+    /// 来源与目标是同一个 App（a → a）：同一个 App 内的窗口切换，经梭影（⌘`、⌘Tab 选同 App 的另一扇窗口）或不经梭影
+    /// （系统 ⌘`、点击同一 App 的另一扇窗口，见 `WindowSwitchDetector`）。
     public var isSameApp: Bool { source?.bundleID == target.bundleID }
 }
 

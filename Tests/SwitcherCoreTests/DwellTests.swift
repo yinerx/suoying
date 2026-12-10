@@ -317,7 +317,7 @@ final class DwellTests: XCTestCase {
         ]
         let names = [xcode.bundleID: "Xcode", terminal.bundleID: "终端", safari.bundleID: "Safari"]
         let groups = PairGroupAggregator.groups(pairs: pairs, names: names)
-        XCTAssertEqual(groups.count, 3, "同一个 App 自己到自己不算")
+        XCTAssertEqual(groups.count, 4, "同一个 App 内的窗口切换单独一组")
         // 1Password → Safari 300 次，反方向 0 次：仍然两行。
         XCTAssertEqual(groups[0].rows.map(\.count), [300, 0])
         XCTAssertEqual(groups[0].rows[1].from, safari)
@@ -325,7 +325,25 @@ final class DwellTests: XCTestCase {
         XCTAssertEqual(groups[1].rows.map { "\($0.from.name)→\($0.to.name) \($0.count)" }, ["Xcode→终端 214", "终端→Xcode 198"])
         XCTAssertEqual(groups[2].rows.map(\.count), [155, 142])
         XCTAssertEqual(groups[2].rows[0].from, xcode)
+        // Xcode → Xcode 99 次：一行，按次数排在第 4。
+        XCTAssertEqual(groups[3].rows.count, 1)
+        XCTAssertTrue(groups[3].isSameApp)
+        XCTAssertEqual(groups[3].rows[0].from, xcode)
+        XCTAssertEqual(groups[3].rows[0].to, xcode)
+        XCTAssertEqual(groups[3].rows[0].count, 99)
+        XCTAssertFalse(groups[1].isSameApp)
         XCTAssertEqual(PairGroupAggregator.groups(pairs: pairs, names: names, limit: 2).count, 2)
+    }
+
+    func testSameAppGroupRanksByItsCount() {
+        let pairs = [
+            PairRow(day: 1, fromBundleID: "a", toBundleID: "a", count: 50),
+            PairRow(day: 1, fromBundleID: "a", toBundleID: "b", count: 20),
+            PairRow(day: 1, fromBundleID: "b", toBundleID: "a", count: 30),
+        ]
+        let groups = PairGroupAggregator.groups(pairs: pairs, names: [:])
+        XCTAssertEqual(groups.map(\.id), ["a", "a|b"], "a → a 50 次排在 a ⇄ b（较大方向 30）前面")
+        XCTAssertEqual(groups[1].rows.map(\.count), [30, 20])
     }
 
     func testPairGroupTieBreaksByTotal() {
@@ -340,7 +358,7 @@ final class DwellTests: XCTestCase {
 
     // MARK: ③ 单个 App 的一天
 
-    func testDaySwitchesExcludesSameAppAndFallsBackToTopApp() {
+    func testDaySwitchesIncludesSameAppAndFallsBackToTopApp() {
         func row(_ hour: Int, _ bundle: String, sameApp: Bool = false, _ count: Int) -> HourlyRow {
             HourlyRow(day: 20261209, hour: hour, bundleID: bundle, trigger: .commandTab, confirm: .releaseModifier, sameApp: sameApp, count: count)
         }
@@ -351,15 +369,18 @@ final class DwellTests: XCTestCase {
         ]
         let names = [xcode.bundleID: "Xcode"]
         let top = DaySwitches.make(rows: rows, dayKey: 20261209, preferred: nil, names: names)
-        XCTAssertEqual(top.apps.map(\.bundleID), [xcode.bundleID, safari.bundleID], "只有同应用切窗的 App 不进候选")
+        XCTAssertEqual(top.apps.map(\.bundleID), [xcode.bundleID, terminal.bundleID, safari.bundleID], "只有 App 内切换窗口的也进候选")
         XCTAssertEqual(top.bundleID, xcode.bundleID)
         XCTAssertEqual(top.hours[9], 3)
-        XCTAssertEqual(top.hours[10], 14, "同应用切窗不算")
-        XCTAssertEqual(top.total, 17)
+        XCTAssertEqual(top.hours[10], 64, "App 内切换窗口也算")
+        XCTAssertEqual(top.total, 67)
         let chosen = DaySwitches.make(rows: rows, dayKey: 20261209, preferred: safari.bundleID, names: names)
         XCTAssertEqual(chosen.bundleID, safari.bundleID)
         XCTAssertEqual(chosen.total, 5, "别的日子不算")
-        let missing = DaySwitches.make(rows: rows, dayKey: 20261209, preferred: terminal.bundleID, names: names)
+        let sameAppOnly = DaySwitches.make(rows: rows, dayKey: 20261209, preferred: terminal.bundleID, names: names)
+        XCTAssertEqual(sameAppOnly.bundleID, terminal.bundleID)
+        XCTAssertEqual(sameAppOnly.hours[12], 9)
+        let missing = DaySwitches.make(rows: rows, dayKey: 20261209, preferred: vault.bundleID, names: names)
         XCTAssertEqual(missing.bundleID, xcode.bundleID, "选中的 App 当天没有记录时用当天最多的")
         let empty = DaySwitches.make(rows: rows, dayKey: 20261201, preferred: xcode.bundleID, names: names)
         XCTAssertNil(empty.bundleID)

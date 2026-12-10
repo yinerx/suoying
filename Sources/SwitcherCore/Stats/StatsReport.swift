@@ -250,7 +250,8 @@ public enum StatsAggregator {
         }
     }
 
-    /// 最常往返（不分方向，排除同应用）；只看某个 App 时还有它的来源与去向。
+    /// 最常往返（不分方向，只看两个不同 App 之间，`top_pairs` 用）；只看某个 App 时还有它的来源与去向（别的 App）。
+    /// 同一个 App 内的窗口切换（a → a）不在这里，统计页 ① 用 `PairGroupAggregator`，那里单独列出。
     struct Flows {
         private(set) var pairs: [PairCount] = []
         private(set) var sources: [AppCount] = []

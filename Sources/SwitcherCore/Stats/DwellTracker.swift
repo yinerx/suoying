@@ -26,6 +26,8 @@ public struct DwellSegment: Equatable, Sendable {
 ///
 /// - 只有「没有任何暂停原因（`holds` 为空）、前台 App 已知、且不在排除名单」时才计时；
 /// - 无操作达到 `idleThreshold`：从最后一次操作起不计（回溯截断），有操作后从那次操作起恢复；
+///   例外：前台 App 持有阻止显示器休眠的电源断言（例如正在播放视频）时，键鼠空闲也照常计时；
+/// - 锁屏、显示器休眠、系统睡眠、切换到别的用户：立即截断，解锁 / 唤醒后再恢复；
 /// - 定时结算（`tick`）只结算到最后一次操作为止，之后的部分要等确认不是空闲再结算。
 public struct DwellTracker: Sendable {
     /// 暂停计时的原因。可以同时有多个，全部解除才恢复。
@@ -33,6 +35,7 @@ public struct DwellTracker: Sendable {
         case systemSleep
         case screensSleep
         case sessionInactive
+        case screenLocked
         case idle
         case paused
     }
@@ -98,9 +101,11 @@ public struct DwellTracker: Sendable {
     }
 
     /// 定时调用（App 每次落盘前）：处理空闲，并把正在进行的一段结算到最后一次操作为止。
-    /// - Parameter lastInput: 最后一次键盘、鼠标、触控板操作的时间。
-    public mutating func tick(now: Date, lastInput: Date) -> DwellSegment? {
-        let lastInput = min(lastInput, now)
+    /// - Parameters:
+    ///   - lastInput: 最后一次键盘、鼠标、触控板操作的时间。
+    ///   - displaySleepPrevented: 前台 App 持有阻止显示器休眠的断言（见 `DisplaySleepAssertions`），视为一直在用。
+    public mutating func tick(now: Date, lastInput: Date, displaySleepPrevented: Bool = false) -> DwellSegment? {
+        let lastInput = displaySleepPrevented ? now : min(lastInput, now)
         if now.timeIntervalSince(lastInput) >= Self.idleThreshold {
             return holds.contains(.idle) ? nil : hold(.idle, at: lastInput)
         }
@@ -162,5 +167,30 @@ public enum DwellSlicer {
     private static func hourEnd(after date: Date, calendar: Calendar) -> Date? {
         guard let end = calendar.dateInterval(of: .hour, for: date)?.end, end > date else { return nil }
         return end
+    }
+}
+
+/// 前台 App 是否持有阻止显示器休眠的电源断言（例如正在播放视频）。
+/// App 侧用公开 API `IOPMCopyAssertionsByProcess` 取「pid → 断言属性」，交给这里判断。
+public enum DisplaySleepAssertions {
+    /// `kIOPMAssertionTypeKey`。
+    public static let typeKey = "AssertType"
+    /// `kIOPMAssertionOnBehalfOfPID`：WebKit 等由辅助进程代 App 持有断言时，指明实际的 App。
+    public static let onBehalfOfKey = "AssertionOnBehalfOfPID"
+    /// `kIOPMAssertionTypePreventUserIdleDisplaySleep` 与旧名 `kIOPMAssertionTypeNoDisplaySleep`。
+    public static let preventingTypes: Set<String> = ["PreventUserIdleDisplaySleep", "NoDisplaySleepAssertion"]
+
+    public static func preventsDisplaySleep(pid: Int32, assertionsByPID: [Int32: [[String: Any]]]) -> Bool {
+        assertionsByPID.contains { owner, assertions in
+            assertions.contains { isPreventing($0) && heldFor(pid, owner: owner, assertion: $0) }
+        }
+    }
+
+    static func isPreventing(_ assertion: [String: Any]) -> Bool {
+        (assertion[typeKey] as? String).map(preventingTypes.contains) ?? false
+    }
+
+    static func heldFor(_ pid: Int32, owner: Int32, assertion: [String: Any]) -> Bool {
+        owner == pid || (assertion[onBehalfOfKey] as? NSNumber)?.int32Value == pid
     }
 }

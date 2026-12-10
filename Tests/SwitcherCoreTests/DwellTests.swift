@@ -123,6 +123,32 @@ final class DwellTests: XCTestCase {
         XCTAssertEqual(resumed?.isVisit, false)
     }
 
+    func testDisplaySleepAssertionKeepsTimingWhileIdle() {
+        let start = date("2026-12-09", hour: 20)
+        var tracker = DwellTracker(frontmost: safari, at: start)
+        let lastInput = start.addingTimeInterval(10)
+        // 键鼠早已空闲，但前台 App 在放视频（阻止显示器休眠）：照常结算到现在。
+        let watching = tracker.tick(now: start.addingTimeInterval(1800), lastInput: lastInput, displaySleepPrevented: true)
+        XCTAssertEqual(watching?.duration, 1800)
+        XCTAssertFalse(tracker.holds.contains(.idle))
+        // 视频停了：从这里起按空闲处理，已经结算的时间不回退。
+        XCTAssertNil(tracker.tick(now: start.addingTimeInterval(1830), lastInput: lastInput, displaySleepPrevented: false))
+        XCTAssertTrue(tracker.holds.contains(.idle))
+        // 又开始放：从这一刻恢复计时。
+        XCTAssertNil(tracker.tick(now: start.addingTimeInterval(2000), lastInput: lastInput, displaySleepPrevented: true))
+        XCTAssertEqual(tracker.settle(at: start.addingTimeInterval(2060))?.start, start.addingTimeInterval(2000))
+    }
+
+    func testScreenLockStopsAndUnlockResumes() {
+        let start = date("2026-12-09", hour: 9)
+        var tracker = DwellTracker(frontmost: xcode, at: start)
+        let locked = tracker.hold(.screenLocked, at: start.addingTimeInterval(120))
+        XCTAssertEqual(locked?.duration, 120, "锁屏立即截断")
+        XCTAssertNil(tracker.tick(now: start.addingTimeInterval(600), lastInput: start.addingTimeInterval(590)))
+        tracker.release(.screenLocked, at: start.addingTimeInterval(900))
+        XCTAssertEqual(tracker.settle(at: start.addingTimeInterval(960))?.start, start.addingTimeInterval(900))
+    }
+
     func testActivationDuringIdleStartsNewSegment() {
         let start = date("2026-12-09", hour: 9)
         var tracker = DwellTracker(frontmost: xcode, at: start)

@@ -5,6 +5,8 @@ import SwitcherCore
 
 /// 仅 Debug 构建：设置环境变量 `SUOYING_SNAPSHOT_DIR` 启动时，把主窗口各页面离屏渲染成 PNG 后退出。
 /// 用于锁屏或无法截屏时检查布局；真实截图仍以屏幕截图为准（离屏渲染不含窗口后面的壁纸与玻璃折射）。
+///
+/// 统计页 ③ 的日期跟 `SUOYING_SNAPSHOT_DATE` 走；`SUOYING_SNAPSHOT_APP` 同时用于 ③ 选 App 与 App 详情。
 @MainActor
 enum SnapshotHarness {
     static var directory: URL? {
@@ -19,11 +21,17 @@ enum SnapshotHarness {
         let detailApp = ProcessInfo.processInfo.environment["SUOYING_SNAPSHOT_APP"]
         typealias Step = (name: String, dark: Bool, setup: () -> Void)
         let steps: [Step] = [
-            ("stats-week-light", false, { model.page = .stats; model.periodKind = .week; if let anchor { model.anchor = anchor } }),
+            ("stats-week-light", false, {
+                model.page = .stats; model.periodKind = .week
+                if let anchor { model.anchor = anchor; model.switchDay = anchor }
+            }),
             ("stats-week-dark", true, { model.page = .stats; model.periodKind = .week }),
             ("stats-day-light", false, { model.periodKind = .day }),
             ("stats-month-light", false, { model.periodKind = .month }),
             ("stats-month-dark", true, { model.periodKind = .month }),
+            // ③ 选一个 App（默认是当天次数最多的 App）。
+            ("stats-day-app-light", false, { model.periodKind = .week; if let detailApp { model.switchApp = detailApp } }),
+            ("stats-day-app-dark", true, {}),
             ("detail-light", false, { model.periodKind = .week; if let detailApp { model.openDetail(detailApp) } }),
             ("detail-dark", true, {}),
             ("behavior-light", false, { model.page = .behavior }),
@@ -33,6 +41,7 @@ enum SnapshotHarness {
             ("about-light", false, { model.page = .about }),
             ("about-dark", true, {}),
             ("about-update-light", false, { UpdateBadge.shared.latestVersion = "0.0.12"; UpdateBadge.shared.hasUpdate = true }),
+            ("about-update-dark", true, {}),
         ]
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.borderless], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: ZStack {

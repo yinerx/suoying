@@ -52,9 +52,15 @@ final class MainModel: ObservableObject {
     @Published var anchor = Date() { didSet { reload() } }
     /// 非空时右侧显示单个 App 详情。
     @Published var detailApp: String? { didSet { reload() } }
+    /// 统计页 ③ 看的那一天：默认今天，不跟随上方的周期。
+    @Published var switchDay = Date() { didSet { reload() } }
+    /// 统计页 ③ 选中的 App；nil 或当天没有它的记录时，显示当天切到次数最多的 App。
+    @Published var switchApp: String? { didSet { reload() } }
 
     @Published private(set) var report: StatsReport?
     @Published private(set) var detailReport: StatsReport?
+    /// 统计页 ①（分方向的 App 对）、②（停留时长）、③（单个 App 的一天）。
+    @Published private(set) var breakdowns: StatsBreakdowns?
     /// 本周（含今天）的报告：侧栏「本周最常切到」与概览页、底色都用它。
     @Published private(set) var weekReport: StatsReport?
     @Published private(set) var today: StatsReport?
@@ -122,6 +128,8 @@ final class MainModel: ObservableObject {
         let generation = loadGeneration
         let period = period
         let detail = detailApp
+        let switchDay = switchDay
+        let switchApp = switchApp
         let now = Date()
         Task {
             async let main = recorder.report(period: period)
@@ -129,10 +137,13 @@ final class MainModel: ObservableObject {
             async let day = recorder.report(period: StatsPeriod(kind: .day, containing: now, calendar: calendar))
             async let pauses = recorder.pauseRanges()
             async let range = recorder.recordedRange()
+            async let extras = recorder.breakdowns(period: period, day: switchDay, app: switchApp)
             var detailResult: StatsReport?
             if let detail { detailResult = await recorder.report(period: period, appFilter: detail) }
             let (mainResult, weekResult, dayResult, pauseResult, rangeResult) = await (main, week, day, pauses, range)
+            let extrasResult = await extras
             guard generation == loadGeneration else { return }
+            breakdowns = extrasResult
             report = mainResult
             weekReport = weekResult
             today = dayResult

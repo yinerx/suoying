@@ -5,21 +5,41 @@ import SwitcherCore
 
 // MARK: - 面板配色
 
-/// 右侧面板里卡片与文字的颜色。卡片近乎不透明，保证在渐变底色上的文字对比度。
+/// 右侧面板里卡片与文字的颜色（宣纸与朱砂，色值见 `PaperPalette.swift`）。
+/// 卡片近乎不透明，保证在宣纸底与 App 主色晕染上的文字对比度；「增强对比度」「减少透明度」时卡片完全不透明。
 struct PanelStyleTokens {
     let dark: Bool
     let increasedContrast: Bool
+    var reduceTransparency = false
+
+    private var solid: Bool { increasedContrast || reduceTransparency }
 
     var cardFill: Color {
-        dark ? Color(.sRGB, red: 0.125, green: 0.130, blue: 0.145, opacity: increasedContrast ? 1 : 0.94)
-             : Color.white.opacity(increasedContrast ? 1 : 0.90)
+        let base = dark ? Theme.inkCard : Theme.paperCard
+        return base.color.opacity(solid ? 1 : (dark ? 0.92 : 0.86))
     }
 
-    var cardStroke: Color { Color.primary.opacity(increasedContrast ? 0.35 : (dark ? 0.10 : 0.06)) }
-    var track: Color { Color.primary.opacity(dark ? 0.10 : 0.07) }
+    var cardStroke: Color {
+        if increasedContrast { return Color.primary.opacity(0.35) }
+        return dark ? Color.white.opacity(0.09) : Theme.paperHairline.color.opacity(0.09)
+    }
+
+    var cardStrokeWidth: CGFloat { increasedContrast ? 1 : 0.75 }
+    var cardShadow: Color { Color.black.opacity(dark ? 0.22 : 0.04) }
+    /// 卡片里再分一组的底（① 每对 App 一组）。
+    var groupFill: Color { dark ? Color.white.opacity(0.05) : Theme.paperRecessed.color.opacity(solid ? 1 : 0.58) }
+    var groupStroke: Color { dark ? Color.white.opacity(0.06) : Theme.paperHairline.color.opacity(0.065) }
+    var track: Color { dark ? Color.white.opacity(0.10) : Theme.paperHairline.color.opacity(0.07) }
+
+    var primaryText: Color { dark ? Color.white.opacity(0.92) : Theme.paperInk.color }
+    var secondaryText: Color { dark ? Color.white.opacity(increasedContrast ? 0.82 : 0.68) : softInk(increasedContrast ? 0.84 : 0.68) }
+    var tertiaryText: Color { dark ? Color.white.opacity(increasedContrast ? 0.70 : 0.46) : softInk(increasedContrast ? 0.72 : 0.46) }
+
     var up: Color { dark ? Color(red: 0.40, green: 0.80, blue: 0.55) : Color(red: 0.13, green: 0.55, blue: 0.33) }
     var down: Color { dark ? Color(red: 0.98, green: 0.45, blue: 0.40) : Color(red: 0.78, green: 0.20, blue: 0.16) }
     var accent: Color { dark ? Theme.cinnabarHighlight : Theme.cinnabar }
+
+    private func softInk(_ opacity: Double) -> Color { Theme.paperInkSoft.color.opacity(opacity) }
 }
 
 struct TokensKey: EnvironmentKey {
@@ -33,13 +53,19 @@ extension EnvironmentValues {
     }
 }
 
-/// 给面板内容注入配色。
+/// 给面板内容注入配色：卡片令牌，以及三级墨色文字（`.secondary` / `.tertiary` 落到宣纸的墨色上）。
 struct PanelTokensModifier: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
-        content.environment(\.panelTokens, PanelStyleTokens(dark: scheme == .dark, increasedContrast: contrast == .increased))
+        let tokens = PanelStyleTokens(
+            dark: scheme == .dark, increasedContrast: contrast == .increased, reduceTransparency: reduceTransparency
+        )
+        content
+            .environment(\.panelTokens, tokens)
+            .foregroundStyle(tokens.primaryText, tokens.secondaryText, tokens.tertiaryText)
     }
 }
 
@@ -48,32 +74,58 @@ struct PanelTokensModifier: ViewModifier {
 struct Card<Content: View>: View {
     var title: String?
     var trailing: String?
+    /// 并排的卡片要等高时打开（外层再配 `.fixedSize(horizontal: false, vertical: true)`）。
+    var fillsHeight = false
     @ViewBuilder var content: Content
     @Environment(\.panelTokens) private var tokens
 
-    init(_ title: String? = nil, trailing: String? = nil, @ViewBuilder content: () -> Content) {
+    init(_ title: String? = nil, trailing: String? = nil, fillsHeight: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
         self.trailing = trailing
+        self.fillsHeight = fillsHeight
         self.content = content()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        VStack(alignment: .leading, spacing: 11) {
             if title != nil || trailing != nil {
-                HStack {
-                    if let title { Text(title).font(.system(size: 13, weight: .semibold)) }
-                    Spacer()
+                HStack(spacing: 12) {
+                    if let title { Text(title).font(.system(size: 13.5, weight: .bold)) }
+                    Spacer(minLength: 8)
                     if let trailing {
-                        Text(trailing).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(trailing).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
                     }
                 }
             }
             content
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tokens.cardFill))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tokens.cardStroke, lineWidth: 0.5))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
+        .background(shape.fill(tokens.cardFill).shadow(color: tokens.cardShadow, radius: 5, y: 1))
+        .overlay(shape.strokeBorder(tokens.cardStroke, lineWidth: tokens.cardStrokeWidth))
+    }
+}
+
+/// 细横条：底轨 + 按比例的实色段（停留时长、分方向切换次数）。至少画 3pt，0 时只有底轨。
+struct ProportionBar: View {
+    let fraction: Double
+    let color: Color
+    var height: CGFloat = 6
+    @Environment(\.panelTokens) private var tokens
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(tokens.track)
+                if fraction > 0 {
+                    Capsule().fill(color).frame(width: max(3, proxy.size.width * CGFloat(min(fraction, 1))))
+                }
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
     }
 }
 
@@ -392,74 +444,89 @@ struct StackedBarChart: View {
         VStack(alignment: .leading, spacing: 8) {
             legend
             Chart {
-                ForEach(segments) { segment in
-                    BarMark(
-                        x: .value("时段", label(segment.bucket)),
-                        y: .value("次数", segment.count),
-                        width: .ratio(report.period.kind == .month ? 0.7 : 0.6)
-                    )
-                    .foregroundStyle(color(for: segment.series))
-                    .opacity(opacity(for: segment.bucket))
-                    .cornerRadius(2)
-                }
-                if hovered == nil, let busiest, let bucket = report.buckets.first(where: { $0.index == busiest }) {
-                    PointMark(x: .value("时段", label(busiest)), y: .value("次数", bucket.total))
-                        .opacity(0)
-                        .annotation(position: .top, spacing: 4) {
-                            Text("最忙 · \(bucket.total.formatted()) 次")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(Capsule().fill(Color.black.opacity(0.78)))
-                        }
-                }
-                if let hovered, let bucket = report.buckets.first(where: { $0.index == hovered }) {
-                    RuleMark(x: .value("时段", label(hovered)))
-                        .foregroundStyle(Color.primary.opacity(0.12))
-                        .lineStyle(StrokeStyle(lineWidth: 1))
-                        .annotation(position: .top, spacing: 2, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                            tooltip(bucket)
-                        }
-                }
+                ForEach(segments) { segment in barMark(segment) }
+                busiestMark
+                hoverMark
             }
             .chartXScale(domain: report.buckets.map { label($0.index) })
-            .chartXAxis {
-                // 分类坐标不能只给部分刻度，所以全部给出，只给需要的刻度写字。
-                AxisMarks(values: report.buckets.map { label($0.index) }) { value in
-                    let text = value.as(String.self) ?? ""
-                    AxisValueLabel {
-                        Text(shownTicks.contains(text) ? text : "")
-                            .font(.system(size: 10, weight: text == busiest.map(label) ? .bold : .regular))
-                    }
-                }
-            }
-            .chartYAxis {
-                AxisMarks(position: .leading) { _ in
-                    AxisGridLine().foregroundStyle(tokens.track)
-                    AxisValueLabel().font(.system(size: 10))
-                }
-            }
-            .chartOverlay { proxy in
-                GeometryReader { geometry in
-                    Rectangle().fill(.clear).contentShape(Rectangle())
-                        .onContinuousHover { phase in
-                            switch phase {
-                            case .active(let location):
-                                hovered = bucket(at: location, proxy: proxy, geometry: geometry)
-                            case .ended:
-                                hovered = nil
-                            }
-                        }
-                        .onTapGesture { location in
-                            guard let index = bucket(at: location, proxy: proxy, geometry: geometry),
-                                  let bucket = report.buckets.first(where: { $0.index == index }) else { return }
-                            onSelectBucket?(bucket)
-                        }
-                }
-            }
+            .chartXAxis { xAxis }
+            .chartYAxis { PanelChartAxes.leadingCounts(tokens) }
+            .chartOverlay { proxy in hoverLayer(proxy) }
             .accessibilityChartDescriptor(self)
         }
+    }
+
+    private func barMark(_ segment: Segment) -> some ChartContent {
+        BarMark(
+            x: .value("时段", label(segment.bucket)),
+            y: .value("次数", segment.count),
+            width: .ratio(report.period.kind == .month ? 0.7 : 0.6)
+        )
+        .foregroundStyle(color(for: segment.series))
+        .opacity(opacity(for: segment.bucket))
+        .cornerRadius(2)
+    }
+
+    /// 没有悬停时，在最忙的一根上方标「最忙 · N 次」。
+    @ChartContentBuilder private var busiestMark: some ChartContent {
+        if hovered == nil, let busiest, let bucket = report.buckets.first(where: { $0.index == busiest }) {
+            PointMark(x: .value("时段", label(busiest)), y: .value("次数", bucket.total))
+                .opacity(0)
+                .annotation(position: .top, spacing: 4) {
+                    Text("最忙 · \(bucket.total.formatted()) 次")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.black.opacity(0.78)))
+                }
+        }
+    }
+
+    @ChartContentBuilder private var hoverMark: some ChartContent {
+        if let hovered, let bucket = report.buckets.first(where: { $0.index == hovered }) {
+            RuleMark(x: .value("时段", label(hovered)))
+                .foregroundStyle(Color.primary.opacity(0.12))
+                .lineStyle(StrokeStyle(lineWidth: 1))
+                .annotation(position: .top, spacing: 2, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                    tooltip(bucket)
+                }
+        }
+    }
+
+    /// 分类坐标不能只给部分刻度，所以全部给出，只给需要的刻度写字。
+    private var xAxis: some AxisContent {
+        AxisMarks(values: report.buckets.map { label($0.index) }) { value in
+            let text = value.as(String.self) ?? ""
+            AxisValueLabel { tickLabel(text) }
+        }
+    }
+
+    private func tickLabel(_ text: String) -> some View {
+        let isBusiest = text == busiest.map(label)
+        return Text(shownTicks.contains(text) ? text : "")
+            .font(.system(size: 10, weight: isBusiest ? .bold : .regular))
+    }
+
+    private func hoverLayer(_ proxy: ChartProxy) -> some View {
+        GeometryReader { geometry in
+            Rectangle().fill(.clear).contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let location):
+                        hovered = bucket(at: location, proxy: proxy, geometry: geometry)
+                    case .ended:
+                        hovered = nil
+                    }
+                }
+                .onTapGesture { location in select(at: location, proxy: proxy, geometry: geometry) }
+        }
+    }
+
+    private func select(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
+        guard let index = bucket(at: location, proxy: proxy, geometry: geometry),
+              let bucket = report.buckets.first(where: { $0.index == index }) else { return }
+        onSelectBucket?(bucket)
     }
 
     private func bucket(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) -> Int? {
@@ -568,96 +635,66 @@ struct SimpleBarChart: View {
     @State private var hovered: Int?
     @Environment(\.panelTokens) private var tokens
 
+    private var peak: Int? { values.indices.max { values[$0] < values[$1] } }
+
     var body: some View {
-        let peak = values.indices.max { values[$0] < values[$1] }
         Chart {
-            ForEach(Array(values.enumerated()), id: \.offset) { item in
-                BarMark(x: .value("时段", labels[item.offset]), y: .value("次数", item.element), width: .ratio(0.62))
-                    .foregroundStyle(color.opacity(item.offset == peak && item.element > 0 ? 1 : (hovered == item.offset ? 0.7 : 0.35)))
-                    .cornerRadius(3)
-                    .annotation(position: .top, spacing: 2) {
-                        if hovered == item.offset {
-                            Text("\(labels[item.offset]) · \(item.element) 次")
-                                .font(.system(size: 10, weight: .semibold))
-                                .padding(.horizontal, 6).padding(.vertical, 3)
-                                .background(Capsule().fill(.regularMaterial))
-                        }
-                    }
-            }
+            ForEach(Array(values.enumerated()), id: \.offset) { item in barMark(item.offset, item.element) }
         }
         .chartXScale(domain: labels)
         .chartXAxis {
             AxisMarks(values: labels) { value in
-                let text = value.as(String.self) ?? ""
-                let shown = (labels.firstIndex(of: text) ?? 1) % tickEvery == 0
-                AxisValueLabel {
-                    Text(shown ? text : "").font(.system(size: 10, weight: text == peak.map { labels[$0] } ? .bold : .regular))
-                }
+                AxisValueLabel { tickLabel(value.as(String.self) ?? "") }
             }
         }
-        .chartYAxis {
-            AxisMarks(position: .leading) { _ in
-                AxisGridLine().foregroundStyle(tokens.track)
-                AxisValueLabel().font(.system(size: 10))
-            }
-        }
+        .chartYAxis { PanelChartAxes.leadingCounts(tokens) }
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Rectangle().fill(.clear).contentShape(Rectangle())
-                    .onContinuousHover { phase in
-                        guard case .active(let location) = phase, let plot = proxy.plotFrame,
-                              let value: String = proxy.value(atX: location.x - geometry[plot].origin.x) else {
-                            hovered = nil
-                            return
-                        }
-                        hovered = labels.firstIndex(of: value)
-                    }
+                    .onContinuousHover { phase in hovered = index(for: phase, proxy: proxy, geometry: geometry) }
             }
         }
     }
-}
 
-/// 环形分布图（触发方式）。
-struct DonutChart: View {
-    struct Slice: Identifiable {
-        let label: String
-        let count: Int
-        let color: Color
-        var id: String { label }
+    private func barMark(_ index: Int, _ value: Int) -> some ChartContent {
+        BarMark(x: .value("时段", labels[index]), y: .value("次数", value), width: .ratio(0.62))
+            .foregroundStyle(color.opacity(barOpacity(index, value)))
+            .cornerRadius(3)
+            .annotation(position: .top, spacing: 2) {
+                if hovered == index {
+                    Text("\(labels[index]) · \(value) 次")
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(Capsule().fill(.regularMaterial))
+                }
+            }
     }
 
-    let slices: [Slice]
-    let centerValue: String
-    let centerLabel: String
+    /// 最高一根实色，悬停的一根稍深，其余浅色。
+    private func barOpacity(_ index: Int, _ value: Int) -> Double {
+        if index == peak, value > 0 { return 1 }
+        return hovered == index ? 0.7 : 0.35
+    }
 
-    var body: some View {
-        let total = max(slices.reduce(0) { $0 + $1.count }, 1)
-        HStack(spacing: 16) {
-            Chart(slices) { slice in
-                SectorMark(angle: .value("次数", slice.count), innerRadius: .ratio(0.66), angularInset: 1.5)
-                    .foregroundStyle(slice.color)
-                    .cornerRadius(2)
-            }
-            .chartBackground { _ in
-                VStack(spacing: 0) {
-                    Text(centerValue).font(.system(size: 17, weight: .bold, design: .rounded)).monospacedDigit()
-                    Text(centerLabel).font(.system(size: 10)).foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: 104, height: 104)
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(slices) { slice in
-                    HStack(spacing: 6) {
-                        Circle().fill(slice.color).frame(width: 7, height: 7)
-                        Text(slice.label).font(.system(size: 12)).lineLimit(1).fixedSize()
-                        Spacer(minLength: 6)
-                        Text(slice.count.formatted()).font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                        Text(Formatters.percent(Double(slice.count) / Double(total)))
-                            .font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
-                            .frame(width: 48, alignment: .trailing)
-                    }
-                }
-            }
+    private func tickLabel(_ text: String) -> some View {
+        let shown = (labels.firstIndex(of: text) ?? 1) % tickEvery == 0
+        let isPeak = text == peak.map { labels[$0] }
+        return Text(shown ? text : "").font(.system(size: 10, weight: isPeak ? .bold : .regular))
+    }
+
+    private func index(for phase: HoverPhase, proxy: ChartProxy, geometry: GeometryProxy) -> Int? {
+        guard case .active(let location) = phase, let plot = proxy.plotFrame,
+              let value: String = proxy.value(atX: location.x - geometry[plot].origin.x) else { return nil }
+        return labels.firstIndex(of: value)
+    }
+}
+
+/// 图表共用的纵轴：左侧刻度数字 + 很淡的网格线。
+enum PanelChartAxes {
+    static func leadingCounts(_ tokens: PanelStyleTokens) -> some AxisContent {
+        AxisMarks(position: .leading) { _ in
+            AxisGridLine().foregroundStyle(tokens.track)
+            AxisValueLabel().font(.system(size: 10))
         }
     }
 }
@@ -679,54 +716,6 @@ struct BreakdownRow: View {
                 .font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
                 .frame(width: 48, alignment: .trailing)
         }
-    }
-}
-
-/// 高峰时段热力图：周一至周日 × 0 至 23 时，朱砂色深浅。
-struct HeatmapView: View {
-    let heat: [[Int]]
-    @State private var hovered: (Int, Int)?
-    @Environment(\.panelTokens) private var tokens
-
-    var body: some View {
-        let maxValue = max(heat.flatMap { $0 }.max() ?? 0, 1)
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(0..<7, id: \.self) { row in
-                HStack(spacing: 3) {
-                    Text(Formatters.weekdayNames[row]).font(.system(size: 9)).foregroundStyle(.secondary).frame(width: 26, alignment: .leading)
-                    ForEach(0..<24, id: \.self) { hour in
-                        let value = heat[row][hour]
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(value == 0 ? tokens.track : tokens.accent.opacity(0.18 + 0.82 * Double(value) / Double(maxValue)))
-                            .frame(height: 12)
-                            .onHover { inside in hovered = inside ? (row, hour) : nil }
-                            .help("\(Formatters.weekdayNames[row]) \(hour):00 至 \(hour + 1):00 · \(value) 次")
-                    }
-                }
-            }
-            HStack(spacing: 3) {
-                Spacer().frame(width: 26)
-                ForEach(0..<24, id: \.self) { hour in
-                    Text(hour % 3 == 0 ? "\(hour)" : "").font(.system(size: 8)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-                }
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("高峰时段热力图")
-    }
-}
-
-/// 两个 App 图标叠在一起。
-struct PairIcons: View {
-    let first: String
-    let second: String
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            AppIconView(bundleID: first, size: 20)
-            AppIconView(bundleID: second, size: 20).offset(x: 12)
-        }
-        .frame(width: 34, alignment: .leading)
     }
 }
 

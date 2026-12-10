@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import SwitcherCore
 
-/// 主窗口根视图：左侧 176pt 高透玻璃窄栏 + 右侧 App 主色渐变圆角面板，四周边距与中缝都是 10pt。
+/// 主窗口根视图：左侧 176pt 高透玻璃窄栏 + 右侧宣纸圆角面板（叠一层很淡的 App 主色晕染），四周边距与中缝都是 10pt。
 struct MainView: View {
     @ObservedObject var model: MainModel
     @ObservedObject var context: MainContext
@@ -25,17 +25,37 @@ struct MainView: View {
 
     private var panel: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let dark = colorScheme == .dark
+        let increased = contrast == .increased
         return ZStack {
-            shape.fill(LinearGradient(
-                colors: model.panelTint.gradientStops(dark: colorScheme == .dark),
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            ))
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: model.panelTint)
+            PaperBackground(tint: model.panelTint, dark: dark)
+                .clipShape(shape)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: model.panelTint)
             PanelContent(model: model, context: context)
                 .clipShape(shape)
         }
-        .overlay(shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.35 : 0.08), lineWidth: contrast == .increased ? 1 : 0.5))
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.10), radius: 10, y: 2)
+        .overlay(shape.strokeBorder(Color.primary.opacity(increased ? 0.35 : 0.08), lineWidth: increased ? 1 : 0.75))
+        .shadow(color: .black.opacity(dark ? 0.35 : 0.08), radius: 12, y: 3)
+    }
+}
+
+/// 面板底：宣纸三色渐变 + 左上、右下两团很淡的 App 主色径向晕染（来源规则见 `MainModel.updateTint`）。
+private struct PaperBackground: View {
+    let tint: AppTint
+    let dark: Bool
+
+    var body: some View {
+        let wash = tint.paperWash(dark: dark)
+        GeometryReader { proxy in
+            let size = max(proxy.size.width, proxy.size.height)
+            ZStack {
+                LinearGradient(colors: Theme.paperStops(dark: dark), startPoint: .topLeading, endPoint: .bottomTrailing)
+                RadialGradient(colors: [wash[0], wash[0].opacity(0.3), .clear],
+                               center: UnitPoint(x: 0.14, y: 0.06), startRadius: 0, endRadius: size * 0.62)
+                RadialGradient(colors: [wash[1], .clear],
+                               center: UnitPoint(x: 0.92, y: 0.94), startRadius: 0, endRadius: size * 0.5)
+            }
+        }
     }
 }
 
@@ -122,49 +142,87 @@ struct SidebarView: View {
     }
 
     private func navRow(_ page: MainPage) -> some View {
-        let selected = model.page == page
-        return Button {
+        SidebarNavRow(page: page, selected: model.page == page, showsUpdateDot: page == .about && updates.hasUpdate) {
             model.page = page
             if page == .stats { model.detailApp = nil }
-        } label: {
+        }
+        .help(page == .about && updates.hasUpdate ? "有新版本 \(updates.latestVersion ?? "")" : page.title)
+    }
+}
+
+/// 侧栏里的一项：选中时是半透明暖白玻璃胶囊，左侧朱砂竖条，图标朱砂色。
+private struct SidebarNavRow: View {
+    let page: MainPage
+    let selected: Bool
+    let showsUpdateDot: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Button(action: action) {
             HStack(spacing: 9) {
                 Image(systemName: page.symbol)
                     .font(.system(size: 13))
                     .frame(width: 18)
-                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+                    .foregroundStyle(selected ? AnyShapeStyle(Theme.cinnabar) : AnyShapeStyle(.secondary))
                 Text(page.title).font(.system(size: 13, weight: selected ? .semibold : .regular))
                 Spacer(minLength: 4)
-                if page == .about, updates.hasUpdate {
-                    Circle()
-                        .fill(Theme.cinnabar)
-                        .frame(width: 7, height: 7)
-                        .accessibilityLabel("有新版本")
-                }
+                if showsUpdateDot { UpdateDot() }
             }
             .padding(.horizontal, 10)
             .frame(height: SidebarMetrics.rowHeight)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(selected ? Color.primary.opacity(0.10) : .clear)
-            )
+            .background { if selected { SidebarCapsule(dark: scheme == .dark, increasedContrast: contrast == .increased) } }
             .overlay(alignment: .leading) {
                 if selected {
-                    Capsule().fill(Theme.cinnabar).frame(width: 3, height: 16).padding(.leading, 3)
+                    Capsule().fill(Theme.cinnabar).frame(width: 3.5, height: 15).padding(.leading, 3)
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(page == .about && updates.hasUpdate ? "有新版本 \(updates.latestVersion ?? "")" : page.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-/// 侧栏底部一行：「运行中 · 今日 N」。暂停、缺权限、热键未生效时换成对应提示，点它去处理。
+/// 侧栏选中项与底部状态卡共用的暖白玻璃底。
+private struct SidebarCapsule: View {
+    let dark: Bool
+    let increasedContrast: Bool
+    var cornerRadius: CGFloat = 8
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape
+            .fill(dark ? Color.white.opacity(0.10) : Theme.paperGlass.color.opacity(0.72))
+            .overlay(shape.strokeBorder(stroke, lineWidth: increasedContrast ? 1 : 0.75))
+            .shadow(color: .black.opacity(dark ? 0.20 : 0.07), radius: 6, y: 2)
+    }
+
+    private var stroke: Color {
+        if increasedContrast { return Color.primary.opacity(0.35) }
+        return Color.white.opacity(dark ? 0.12 : 0.80)
+    }
+}
+
+/// 「关于」旁的朱砂红点：有新版本。
+private struct UpdateDot: View {
+    var body: some View {
+        Circle()
+            .fill(Theme.cinnabar)
+            .frame(width: 7, height: 7)
+            .background(Circle().fill(Theme.cinnabar.opacity(0.22)).frame(width: 12, height: 12))
+            .accessibilityLabel("有新版本")
+    }
+}
+
+/// 侧栏底部的玻璃小卡片：「运行中 · 今日 N」。暂停、缺权限、热键未生效时换成对应提示，点它去处理。
 private struct SidebarStatusLine: View {
     @ObservedObject var model: MainModel
     @ObservedObject var context: MainContext
     @ObservedObject var recorder: StatsRecorder
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         // 权限状态不会主动通知，隔几秒重读一次。
@@ -173,17 +231,18 @@ private struct SidebarStatusLine: View {
             Button {
                 model.page = state.target
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Circle().fill(state.color).frame(width: 7, height: 7)
+                        .background(Circle().fill(state.color.opacity(0.22)).frame(width: 12, height: 12))
                     Text("\(state.label) · 今日 \(recorder.todayCount.formatted())")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11.5, weight: .semibold))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                 }
                 .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                .background(SidebarCapsule(dark: scheme == .dark, increasedContrast: contrast == .increased, cornerRadius: 10))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

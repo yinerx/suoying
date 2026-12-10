@@ -75,6 +75,10 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(batch.hourly.count, 2)
         XCTAssertEqual(batch.pairs.count, 2)
         XCTAssertTrue(batch.hourly.keys.contains { $0.sameApp && $0.trigger == .commandBacktick })
+        XCTAssertNotNil(
+            batch.pairs.keys.first { $0.from == chrome.bundleID && $0.to == chrome.bundleID },
+            "App 内切换窗口同时记进 pair_daily 的 a → a（统计页 ① 用）"
+        )
     }
 
     // MARK: 数据库 + 聚合
@@ -130,9 +134,12 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(report.hours[15], 5)
         XCTAssertEqual(report.heat[1][15], 5, "周二 15 时")
         XCTAssertEqual(report.peak?.weekday, 0, "并列时取先出现的格子（周一 9 时）")
-        // 最常往返：Chrome ⇄ Cursor 9 次（不分方向，同应用不算）
-        XCTAssertEqual(report.pairs.first?.count, 9)
-        XCTAssertEqual(report.pairs.count, 2)
+        // 最常往返：Chrome ⇄ Cursor 9 次（不分方向），Chrome ⇄ 微信 5 次，Cursor 内切换窗口 2 次（a → a 也算）
+        XCTAssertEqual(report.pairs.map(\.count), [9, 5, 2])
+        XCTAssertFalse(report.pairs[0].isSameApp)
+        XCTAssertTrue(report.pairs[2].isSameApp)
+        XCTAssertEqual(report.pairs[2].first, report.pairs[2].second)
+        XCTAssertEqual(report.pairs[2].first.bundleID, cursor.bundleID)
         XCTAssertEqual(report.apps.first { $0.bundleID == wechat.bundleID }?.name, "微信")
 
         // 只读打开能读到同样的数字（命令行工具的路径）。
@@ -153,6 +160,27 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(report.sources.map(\.bundleID), [cursor.bundleID, wechat.bundleID])
         XCTAssertEqual(report.destinations.map(\.bundleID), [cursor.bundleID, wechat.bundleID])
         XCTAssertEqual(report.previousTotal, 4)
+    }
+
+    /// a → a（同一个 App 内的窗口切换）既是来源也是去向，两边都列；只看这个 App 的往返里也有 a|a。
+    func testSameAppAppearsInSourcesDestinationsAndTopPairs() throws {
+        let (store, _) = try makeStore()
+        try seed(store)
+        let now = date("2026-12-09", hour: 16)
+        let period = StatsPeriod(kind: .week, containing: now, calendar: calendar)
+        let report = try StatsQuery.report(store: store, period: period, now: now, appFilter: cursor.bundleID)
+        // 切到 Cursor：从 Chrome 4 次、Cursor 内 2 次；从 Cursor 切走：到 Chrome 5 次、Cursor 内 2 次。
+        XCTAssertEqual(report.sources.map(\.bundleID), [chrome.bundleID, cursor.bundleID])
+        XCTAssertEqual(report.sources.map(\.count), [4, 2])
+        XCTAssertEqual(report.destinations.map(\.bundleID), [chrome.bundleID, cursor.bundleID])
+        XCTAssertEqual(report.destinations.map(\.count), [5, 2])
+        XCTAssertEqual(report.sources[1].share, 2.0 / 6, accuracy: 0.0001)
+        XCTAssertEqual(report.pairs.map(\.id), ["com.google.Chrome|com.todesktop.cursor", "com.todesktop.cursor|com.todesktop.cursor"])
+
+        let text = StatsExport.json(report, top: nil, compare: false, pausedRanges: []).render(pretty: false)
+        XCTAssertTrue(text.contains("{\"apps\":[\"com.todesktop.cursor\",\"com.todesktop.cursor\"],\"names\":[\"Cursor\",\"Cursor\"],\"count\":2}"))
+        XCTAssertTrue(text.contains("\"from_apps\":[{\"bundle_id\":\"com.google.Chrome\""))
+        XCTAssertTrue(text.contains("{\"bundle_id\":\"com.todesktop.cursor\",\"name\":\"Cursor\",\"count\":2,"))
     }
 
     func testUpsertAccumulatesAndDeleteBefore() throws {

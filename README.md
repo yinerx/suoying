@@ -52,9 +52,10 @@ macOS 菜单栏小工具：按 `⌘Tab` 呼出多行大缩略图切换器，只�
 
 ## 切换统计
 
-- **口径**：一次切换 = 一次成功提交（松开 ⌘、回车、点击、快速点按），且目标不是切换前已在最前的那扇窗口；Esc 取消不计。记在目标 App 名下，同时记来源 App（会话开始时的前台应用）、触发方式（⌘Tab / ⌘⇧Tab / ⌘`）、确认方式（松开 ⌘ / 回车 / 鼠标）和是否同应用切窗。挂点是 `SwitcherController.commit(_:)`。
-- **存储**：`~/Library/Application Support/Suoying/stats.sqlite`（系统 SQLite3，WAL）。只存按小时 × App 的聚合（`hourly`、`pair_daily`、`app_meta`），不存逐条事件，不存窗口标题和网址。先进内存，每 30 秒、系统休眠前、退出前批量落盘。
-- **数据与隐私**：暂停记录（统计页工具栏、本页、菜单栏三处入口）、排除 App（既不记为目标也不记为来源）、保留时长（永久 / 3 / 6 / 12 个月）、导出 CSV（明细与汇总，UTF-8 带 BOM）、清除全部或某天之前（二次确认，可先导出）。
+- **口径**：前台 App 从 A 变成 B 记一次 A → B，不论方式（梭影、系统 ⌘Tab、Dock、点击窗口、Spotlight、Raycast 之类的快捷键等），由 `SwitcherCore/Stats/SwitchDetector.swift` 判定（监听 `NSWorkspace.didActivateApplicationNotification`）。首次打开 App 并到前台也算一次；锁屏界面与屏保不算。经梭影的切换只在前台变化时计一次，并带上触发方式（⌘Tab / ⌘⇧Tab / ⌘`）与确认方式（松开 ⌘ / 回车 / 鼠标），其余记为「其他方式」。同一个 App 内的窗口切换记为 A → A：经梭影的按提交记；不经梭影的复用辅助功能权限，由 `SwitcherCore/Stats/WindowSwitchDetector.swift` 按前台 App 的焦点窗口变化判定（只认标准窗口之间，过滤对话框、面板、新建 / 关闭 / 最小化窗口与 App 切换带来的重新聚焦），两者不重复。旧版本只记经梭影的切换，旧数据不迁移，`settings.all_switches_since` 记下新口径从哪天开始。
+- **停留时长**：每个 App 在前台的时长与切入次数。与切换次数同样监听 `NSWorkspace.didActivateApplicationNotification`，包括所有切到前台的方式（含梭影自己）；锁屏（`com.apple.screenIsLocked` 分布式通知）、显示器休眠、系统睡眠、切换到别的用户、暂停记录期间、排除的 App 都不计；键鼠无操作满 5 分钟从最后一次操作起回溯不计，但前台 App 持有阻止显示器休眠的电源断言（`IOPMCopyAssertionsByProcess`，例如正在播放视频）时照常计时。跨小时、跨午夜按本地时间切开。计时逻辑在 `SwitcherCore/Stats/DwellTracker.swift`。
+- **存储**：`~/Library/Application Support/Suoying/stats.sqlite`（系统 SQLite3，WAL，结构版本 2）。只存按小时 × App 的聚合（`hourly`、`pair_daily`、`dwell_hourly`、`app_meta`），不存逐条事件，不存窗口标题和网址。先进内存，每 30 秒、系统休眠前、退出前批量落盘。旧库打开时自动补 `dwell_hourly` 表，已有数据不动。
+- **数据与隐私**：暂停记录（统计页工具栏、本页、菜单栏三处入口）、排除 App（既不记为目标也不记为来源）、保留时长（永久 / 3 / 6 / 12 个月）、导出 CSV（切换明细、切换汇总、停留时长，UTF-8 带 BOM）、清除全部或某天之前（二次确认，可先导出）。
 - **命令行工具 `suoying`**：随 App 放在 `梭影.app/Contents/Helpers/suoying`，与 App 同一签名身份；「更新与关于」页一键在 `~/.local/bin/suoying` 建符号链接。只读打开数据库，梭影没运行也能用；终端里输出表格，管道或 `--json` 输出 JSON。字段与退出码见 [docs/cli-schema.md](docs/cli-schema.md)。
 
 ## 检查更新与发版
@@ -66,6 +67,7 @@ macOS 菜单栏小工具：按 `⌘Tab` 呼出多行大缩略图切换器，只�
   2. 仅在网络异常、403 / 429 或 5xx 等可重试失败时，回退至 GitHub Release API（`api.github.com/repos/yinerx/suoying/releases/latest`）查找名为 `latest.json` 的附件再解析（绝不拿 `tag_name` 比版本）；403 / 429 时给出「换个网络或稍后再试」的中文提示；
   3. 只比较 `versionCode` 整数判断是否有新版，只从 `latest.json` 的 `downloadUrl`（强制 `https`）下载，所有请求均带 `User-Agent: Suoying/<versionName> (macOS)`；
   4. 下载解压后校验可选 SHA-256、核对 `CFBundleVersion` 与 `CFBundleIdentifier`，并用 `Security.framework` 公开 API 比对代码签名。签名校验通过，或当前运行的是 ad-hoc / 未签名构建而无法比对签名身份时，会自动替换当前运行的 App 并重新打开；代码签名或应用标识不一致则拒绝安装并删除临时文件；目标所在目录不可写或无法启动替换脚本时，退回在访达中显示新版由用户手动安装。
+  5. 本机构建和发布版都用固定的自签名证书「Suoying Signing」签名（`tools/make-signing-cert.sh` 生成），designated requirement 绑定证书而不是 cdhash，所以重新构建、App 内更新后辅助功能与屏幕录制授权都保留；从 ad-hoc 版本切换过来时需要最后重新授权一次。见 [BUILD.md](BUILD.md#2-生成工程并构建)。
 - **自动发版**：推 tag 时由 `.github/workflows/build.yml` 自动测试、构建、生成 `latest.json` 并通过 `gh release create` 创建 Release（挂载固定文件名的 `Suoying.zip` 与 `latest.json`）。完整发版步骤、`latest.json` 字段示例与测试清单见 [BUILD.md](BUILD.md#6-发版与-app-内检查更新)。
 
 ```json
@@ -122,6 +124,7 @@ App/
   Sources/Update/          URLSession 网络层、更新控制器、下载解压准备、Security 签名检查、替换重启、进度小窗
 distribution/ExportOptions.plist   Developer ID 导出配置
 tools/make_icon.py                 占位图标生成脚本
+tools/make-signing-cert.sh         在 Mac 上生成固定签名身份「Suoying Signing」（自签名代码签名证书）
 ```
 
 ## 只用公开 API

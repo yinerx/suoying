@@ -57,7 +57,7 @@ struct OverviewPage: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(summaryText(week)).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
                     if week.isEmpty {
-                        EmptyStatsView(text: "本周还没有通过梭影的切换。按住 ⌘ 再按 Tab 试试。")
+                        EmptyStatsView(text: "本周还没有切换记录。")
                     } else {
                         StackedBarChart(report: week, series: Array(week.apps.prefix(5).map(\.bundleID)), colors: colors, names: names) { bucket in
                             model.page = .stats
@@ -86,13 +86,15 @@ struct OverviewPage: View {
 
     private func summaryText(_ week: StatsReport) -> String {
         guard let top = week.topApp else { return "本周还没有记录。" }
-        var text = "本周已通过梭影切换 \(week.total.formatted()) 次，日均 \(String(format: "%.0f", week.dailyAverage)) 次"
+        var text = "本周已切换 \(week.total.formatted()) 次，日均 \(String(format: "%.0f", week.dailyAverage)) 次"
         if let change = week.change {
             text += "，较上周同期\(change >= 0 ? "多" : "少") \(Formatters.percent(abs(change)))"
         }
         text += "。最常切到 \(top.name)（\(top.count.formatted()) 次）"
         if let pair = week.pairs.first {
-            text += "，最常在 \(pair.first.name) 和 \(pair.second.name) 之间来回（\(pair.count.formatted()) 次）"
+            text += pair.isSameApp
+                ? "，最常在 \(pair.first.name) 内切换窗口（\(pair.count.formatted()) 次）"
+                : "，最常在 \(pair.first.name) 和 \(pair.second.name) 之间来回（\(pair.count.formatted()) 次）"
         }
         return text + "。"
     }

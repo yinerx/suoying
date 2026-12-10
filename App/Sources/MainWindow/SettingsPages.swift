@@ -52,8 +52,8 @@ struct SectionTitle: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.tertiary)
             .padding(.top, 8)
             .padding(.leading, 2)
             .accessibilityAddTraits(.isHeader)
@@ -161,11 +161,11 @@ struct BehaviorPage: View {
             Card("列出哪些窗口") {
                 VStack(spacing: 6) {
                     SettingRow(title: L10n.menuIncludeMinimized, detail: "已最小化到程序坞的窗口也出现在面板里，缩略图降饱和显示") {
-                        Toggle("", isOn: $includeMinimized).labelsHidden().toggleStyle(.switch)
+                        Toggle("", isOn: $includeMinimized).paperSwitch()
                     }
                     Divider()
                     SettingRow(title: L10n.menuIncludeHidden, detail: "按 ⌘H 隐藏的 App，它的窗口仍然可以切到") {
-                        Toggle("", isOn: $includeHidden).labelsHidden().toggleStyle(.switch)
+                        Toggle("", isOn: $includeHidden).paperSwitch()
                     }
                 }
             }
@@ -178,7 +178,7 @@ struct BehaviorPage: View {
                     SettingRow(title: "反向切换", detail: nil) { KeyCaps(keys: ["⌘", "⇧", "Tab"]) }
                     Divider()
                     SettingRow(title: L10n.menuSameAppHotkey, detail: "开启后接管系统原生的 ⌘`，只在前台 App 的窗口之间切换") {
-                        Toggle("", isOn: $sameApp).labelsHidden().toggleStyle(.switch)
+                        Toggle("", isOn: $sameApp).paperSwitch()
                     }
                 }
             }
@@ -238,10 +238,10 @@ struct PrivacyPage: View {
                 VStack(spacing: 6) {
                     SettingRow(title: "暂停记录", detail: "只停统计，不影响切换本身") {
                         Toggle("", isOn: Binding(get: { model.paused }, set: { model.setPaused($0) }))
-                            .labelsHidden().toggleStyle(.switch)
+                            .paperSwitch()
                     }
                     Divider()
-                    Text("记录：目标 App 与来源 App 的 bundle id 和名称、精确到小时的时间、触发与确认方式。不记录：窗口标题、网址、窗口内容。")
+                    Text("记录：每次前台 App 的切换（任何方式：梭影、系统 ⌘Tab、Dock、点击窗口、Raycast 之类的快捷键，首次打开 App 并到前台也算一次），以及同一个 App 内的窗口切换（记为 A → A；不经梭影的靠辅助功能权限读焦点窗口变化，新建、关闭、最小化窗口和弹出的对话框不算），存目标与来源 App 的 bundle id 和名称、精确到小时的时间，经梭影的切换另记触发与确认方式；每个 App 在前台的停留时长与切入次数（按小时汇总）。停留时长在锁屏、显示器休眠、系统睡眠、暂停记录期间不计；键鼠无操作满 5 分钟不计，但前台 App 阻止显示器休眠（如正在播放视频）时照常计。不记录：窗口标题、网址、窗口内容。")
                         .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     HStack {
@@ -292,7 +292,7 @@ struct PrivacyPage: View {
             }
             Card("保留与导出") {
                 VStack(spacing: 6) {
-                    SettingRow(title: "保留时长", detail: "超出时长的按小时汇总数据会在启动时和每天清理") {
+                    SettingRow(title: "保留时长", detail: "超出时长的按小时汇总数据（切换次数与停留时长）会在启动时和每天清理") {
                         Picker("", selection: $retention) {
                             Text("永久").tag(0)
                             Text("3 个月").tag(3)
@@ -332,7 +332,7 @@ struct PrivacyPage: View {
             Button("清除", role: .destructive) { Task { await model.recorder.clearAll() } }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("数据库里的全部统计都会删除，无法恢复。")
+            Text("数据库里的全部统计（切换次数与停留时长）都会删除，无法恢复。")
         }
         .alert("清除 \(Formatters.monthDay(clearBefore, calendar: model.calendar)) 之前的统计？", isPresented: $confirmClearBefore) {
             Button("先导出明细…") { exportAllThen() }
@@ -362,16 +362,13 @@ struct PrivacyPage: View {
         String(format: "%04d-%02d-%02d", key / 10000, (key / 100) % 100, key % 100)
     }
 
-    /// 「先导出」：导出全部记录的明细，保存后不自动清除，由用户再点一次清除。
+    /// 「先导出」：依次导出全部记录的切换明细与停留时长（两个文件），保存后不自动清除，由用户再点一次清除。
     private func exportAllThen() {
         Task { @MainActor in
-            let text = await model.recorder.read { store -> String in
-                let rows = try store.hourlyRows(fromDay: 0, toDay: 99_999_999)
-                let names = try store.appMeta().mapValues(\.name)
-                return StatsExport.detailCSV(rows: rows, names: names, calendar: model.calendar)
-            }
-            guard let text else { return }
-            CSVSaver.save(text, suggestedName: "梭影切换统计-全部明细.csv")
+            guard let detail = await model.recorder.allDetailCSV(),
+                  CSVSaver.save(detail, suggestedName: "梭影切换统计-全部明细.csv"),
+                  let dwell = await model.recorder.dwellCSV(period: nil) else { return }
+            CSVSaver.save(dwell, suggestedName: "梭影切换统计-全部停留时长.csv")
         }
     }
 }
@@ -448,19 +445,18 @@ struct AboutPage: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("梭影").font(.system(size: 17, weight: .bold))
-                        Text("版本 \(AppVersion.short)（\(AppVersion.build)）").font(.system(size: 12)).foregroundStyle(.secondary)
-                        Text("macOS 窗口切换器 · ⌘Tab / ⌘` · 数据只在本机").font(.system(size: 11)).foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Text("版本 \(AppVersion.short)（\(AppVersion.build)）").font(.system(size: 12)).foregroundStyle(.secondary)
+                            if updates.hasUpdate { NewVersionPill(version: updates.latestVersion) }
+                        }
+                        Text("macOS 窗口切换器 · ⌘Tab / ⌘` · 数据只在本机").font(.system(size: 11)).foregroundStyle(.tertiary)
                     }
                     Spacer()
-                    VStack(alignment: .trailing, spacing: 6) {
-                        Button(updates.hasUpdate ? "安装新版本 \(updates.latestVersion ?? "")…" : "检查更新…") { context.checkForUpdates() }
-                        Text(context.lastUpdateCheck.map { "上次检查：\($0.formatted(date: .abbreviated, time: .shortened))" } ?? "还没有检查过")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
+                    UpdateButtonColumn(context: context, hasUpdate: updates.hasUpdate, latestVersion: updates.latestVersion)
                 }
                 Divider()
                 SettingRow(title: L10n.menuAutoCheckUpdates, detail: "每天检查一次 GitHub 上的发布，只发送版本号，不发送统计数据") {
-                    Toggle("", isOn: $autoCheck).labelsHidden().toggleStyle(.switch)
+                    Toggle("", isOn: $autoCheck).paperSwitch()
                 }
             }
             CLICard(cli: cli, copied: $copied)
@@ -470,6 +466,45 @@ struct AboutPage: View {
             cli.refresh()
             context.lastUpdateCheck = Preferences.lastUpdateCheck
         }
+    }
+}
+
+/// 有新版本时版本号旁的朱砂小胶囊（与侧栏「关于」旁的红点同时出现）。
+private struct NewVersionPill: View {
+    let version: String?
+
+    var body: some View {
+        Text(version.map { "有新版本 \($0)" } ?? "有新版本")
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(Theme.cinnabar)
+            .padding(.horizontal, 8)
+            .frame(height: 20)
+            .background(Capsule().fill(Theme.cinnabar.opacity(0.10)))
+            .overlay(Capsule().strokeBorder(Theme.cinnabar.opacity(0.28), lineWidth: 0.75))
+    }
+}
+
+/// 检查更新按钮与「上次检查」。有新版本时按钮是朱砂实底「安装新版本 X…」，点了走现有的检查更新流程（弹出新版说明与安装）。
+private struct UpdateButtonColumn: View {
+    @ObservedObject var context: MainContext
+    let hasUpdate: Bool
+    let latestVersion: String?
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            if hasUpdate {
+                Button("安装新版本 \(latestVersion ?? "")…") { context.checkForUpdates() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.cinnabar)
+            } else {
+                Button("检查更新…") { context.checkForUpdates() }
+            }
+            Text(lastCheckText).font(.system(size: 11)).foregroundStyle(.tertiary)
+        }
+    }
+
+    private var lastCheckText: String {
+        context.lastUpdateCheck.map { "上次检查：\($0.formatted(date: .abbreviated, time: .shortened))" } ?? "还没有检查过"
     }
 }
 
@@ -488,50 +523,69 @@ private struct CLICard: View {
                             .textSelection(.enabled).lineLimit(2).truncationMode(.middle)
                     }
                     Spacer()
-                    switch cli.state {
-                    case .installed:
-                        Button("重新链接") { cli.install() }.controlSize(.small)
-                        Button("卸载") { cli.uninstall() }.controlSize(.small)
-                    case .stale:
-                        Button("更新链接") { cli.install() }.controlSize(.small)
-                        Button("卸载") { cli.uninstall() }.controlSize(.small)
-                    case .notInstalled:
-                        Button("安装命令行工具") { cli.install() }.buttonStyle(.borderedProminent).disabled(!cli.helperExists)
-                    case .occupied:
-                        EmptyView()
-                    }
+                    actions
                 }
-                if let error = cli.lastError {
-                    Text(error).font(.system(size: 11)).foregroundStyle(.red)
-                }
-                if case .installed = cli.state, !cli.linkDirectoryInPath {
-                    Text("如果终端里找不到 suoying，把 ~/.local/bin 加进 PATH：echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.zshrc")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(Self.examples, id: \.self) { line in
-                        Text(line).font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(line.hasPrefix("#") ? .secondary : .primary)
-                            .textSelection(.enabled)
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
-                HStack {
-                    Text("非终端调用（管道、Agent）默认输出 JSON；退出码 0 成功，2 参数错误，3 无数据库，4 找不到 --app。")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button(copied ? "已复制" : "复制给 Agent 的说明") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(CLIInstaller.agentPrompt, forType: .string)
-                        copied = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
-                    }
-                    .controlSize(.small)
-                }
+                notes
+                examplesBlock
+                footer
             }
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        switch cli.state {
+        case .installed:
+            Button("重新链接") { cli.install() }.controlSize(.small)
+            Button("卸载") { cli.uninstall() }.controlSize(.small)
+        case .stale:
+            Button("更新链接") { cli.install() }.controlSize(.small)
+            Button("卸载") { cli.uninstall() }.controlSize(.small)
+        case .notInstalled:
+            Button("安装命令行工具") { cli.install() }
+                .buttonStyle(.borderedProminent).tint(Theme.cinnabar).disabled(!cli.helperExists)
+        case .occupied:
+            EmptyView()
+        }
+    }
+
+    /// 出错说明；已安装但 ~/.local/bin 不在 PATH 时的提示。
+    @ViewBuilder private var notes: some View {
+        if let error = cli.lastError {
+            Text(error).font(.system(size: 11)).foregroundStyle(.red)
+        }
+        if case .installed = cli.state, !cli.linkDirectoryInPath {
+            Text("如果终端里找不到 suoying，把 ~/.local/bin 加进 PATH：echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.zshrc")
+                .font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// 深色终端样式的示例命令。
+    private var examplesBlock: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Self.examples, id: \.self) { line in
+                Text(line).font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Color.white.opacity(line.hasPrefix("#") ? 0.50 : 0.90))
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(red: 0.11, green: 0.12, blue: 0.14)))
+    }
+
+    private var footer: some View {
+        HStack {
+            Text("非终端调用（管道、Agent）默认输出 JSON；退出码 0 成功，2 参数错误，3 无数据库，4 找不到 --app。")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button(copied ? "已复制" : "复制给 Agent 的说明") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(CLIInstaller.agentPrompt, forType: .string)
+                copied = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+            }
+            .controlSize(.small)
         }
     }
 

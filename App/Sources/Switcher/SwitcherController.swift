@@ -71,25 +71,17 @@ final class SwitcherController {
 
     // MARK: - 事件入口
 
+    /// `trigger` 可能开新会话，单独处理；其余动作只对当前会话（代数一致）生效。
     private func handleHotkeyAction(_ action: KeyEventAction, generation: UInt64) {
-        switch action {
-        case let .trigger(direction, scope):
+        if case let .trigger(direction, scope) = action {
             trigger(direction, scope: scope, generation: generation)
-        case let .move(direction):
-            guard state.isActive, generation == activeGeneration else { return }
-            send(.move(direction))
-        case let .moveRow(direction):
-            guard state.isActive, generation == activeGeneration else { return }
+            return
+        }
+        guard state.isActive, generation == activeGeneration else { return }
+        if case let .moveRow(direction) = action {
             moveRow(direction)
-        case .confirm:
-            guard state.isActive, generation == activeGeneration else { return }
-            send(.confirm)
-        case .cancel:
-            guard state.isActive, generation == activeGeneration else { return }
-            send(.cancel)
-        case .modifierReleased:
-            guard state.isActive, generation == activeGeneration else { return }
-            send(.modifierReleased)
+        } else if let event = action.sessionEvent {
+            send(event)
         }
     }
 
@@ -168,6 +160,7 @@ final class SwitcherController {
     // MARK: - 会话
 
     private func beginSession(scope: SwitcherScope) {
+        recorder?.switcherSession(active: true)
         let front = NSWorkspace.shared.frontmostApplication
         sessionFrontPID = front?.processIdentifier
         sessionSource = front.map {
@@ -190,6 +183,7 @@ final class SwitcherController {
     }
 
     private func endSession() {
+        recorder?.switcherSession(active: false)
         revealWork?.cancel()
         revealWork = nil
         modifiers.stop()
@@ -230,6 +224,7 @@ final class SwitcherController {
     }
 
     /// 交给统计记录器。选中的就是会话开始时最前的那扇窗口时不计（切了等于没切）。
+    /// 跨 App 的提交由记录器等前台真的变过去再计一次（与其他方式的切换同一口径，不重复）；同 App 切窗直接计数。
     private func recordSwitch(to chosen: WindowCandidate) {
         guard let recorder else { return }
         let target = AppRef(bundleID: chosen.app.bundleID ?? "pid.\(chosen.app.name)", name: chosen.app.name)
@@ -237,7 +232,7 @@ final class SwitcherController {
             date: Date(), target: target, source: sessionSource,
             trigger: sessionTrigger, confirm: pendingConfirm
         )
-        recorder.record(record, chosenIsFrontWindow: chosen.identity == sessionFrontWindow)
+        recorder.record(record, chosenIsFrontWindow: chosen.identity == sessionFrontWindow, window: chosen.identity)
     }
 
     private func filterOptions(scope: SwitcherScope) -> FilterOptions {

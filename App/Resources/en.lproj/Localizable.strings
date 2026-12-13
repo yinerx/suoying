@@ -11,6 +11,13 @@
 "menu.pauseStats" = "Pause Statistics";
 "menu.checkForUpdates" = "Check for Updates…";
 "menu.autoCheckUpdates" = "Automatically Check for Updates";
+"menu.launchAtLogin" = "Launch at Login";
+"menu.launchAtLoginApprovalNeeded" = "Launch at Login (Approval Needed)";
+"launchAtLogin.detail" = "Automatically start Suoying in the background when you log in to macOS";
+"launchAtLogin.requiresApproval" = "Allow Suoying in System Settings › General › Login Items & Extensions.";
+"launchAtLogin.openSettings" = "Open Login Items…";
+"launchAtLogin.errorTitle" = "Could Not Update Launch at Login";
+"launchAtLogin.errorHint" = "Make sure Suoying is in your Applications folder, or add it manually in System Settings.";
 "menu.quit" = "Quit Suoying";
 "menu.hotkeyFailed" = "⚠︎ Hotkey listener inactive (check Accessibility permission or relaunch)";
 "switcher.empty" = "No windows to switch to on this desktop";

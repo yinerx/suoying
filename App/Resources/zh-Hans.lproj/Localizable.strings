@@ -11,6 +11,13 @@
 "menu.pauseStats" = "暂停统计";
 "menu.checkForUpdates" = "检查更新…";
 "menu.autoCheckUpdates" = "自动检查更新";
+"menu.launchAtLogin" = "开机启动";
+"menu.launchAtLoginApprovalNeeded" = "开机启动（需在系统设置中允许）";
+"launchAtLogin.detail" = "登录 macOS 时自动在后台启动梭影，随时按 ⌘Tab 呼出";
+"launchAtLogin.requiresApproval" = "需要在「系统设置 › 通用 › 登录项与扩展」中允许梭影开机启动。";
+"launchAtLogin.openSettings" = "打开登录项设置…";
+"launchAtLogin.errorTitle" = "无法更改开机启动设置";
+"launchAtLogin.errorHint" = "请确认梭影已放入「应用程序」文件夹，或在系统设置里手动添加。";
 "menu.quit" = "退出梭影";
 "menu.hotkeyFailed" = "⚠︎ 快捷键监听未生效（请检查辅助功能权限或重启梭影）";
 "switcher.empty" = "当前桌面没有可切换的窗口";

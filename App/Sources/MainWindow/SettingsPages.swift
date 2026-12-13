@@ -151,6 +151,7 @@ private struct PanelPreview: View {
 
 struct BehaviorPage: View {
     @ObservedObject var context: MainContext
+    @ObservedObject private var launchAtLogin = LaunchAtLogin.shared
     @State private var includeMinimized = Preferences.includeMinimized
     @State private var includeHidden = Preferences.includeHiddenApps
     @State private var sameApp = Preferences.sameAppHotkeyEnabled
@@ -182,8 +183,53 @@ struct BehaviorPage: View {
                     }
                 }
             }
+            Card("启动") {
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingRow(title: L10n.menuLaunchAtLogin, detail: L10n.launchAtLoginDetail) {
+                        Toggle(
+                            "",
+                            isOn: Binding(
+                                get: { launchAtLogin.isEnabled },
+                                set: { launchAtLogin.setEnabled($0) }
+                            )
+                        )
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                    }
+                    if launchAtLogin.needsApproval {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.orange)
+                            Text(L10n.launchAtLoginRequiresApproval)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button(L10n.launchAtLoginOpenSettings) {
+                                launchAtLogin.openSystemSettings()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                    if let error = launchAtLogin.lastError {
+                        HStack(spacing: 8) {
+                            Text("\(error) \(L10n.launchAtLoginErrorHint)")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button(L10n.launchAtLoginOpenSettings) {
+                                launchAtLogin.openSystemSettings()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            }
             AppearanceSection()
         }
+        .onAppear { launchAtLogin.refresh() }
         .onChange(of: includeMinimized) { _, value in Preferences.includeMinimized = value }
         .onChange(of: includeHidden) { _, value in Preferences.includeHiddenApps = value }
         .onChange(of: sameApp) { _, value in

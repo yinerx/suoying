@@ -26,6 +26,21 @@ enum L10n {
     static var menuPauseStats: String { tr("menu.pauseStats", "暂停统计") }
     static var menuCheckForUpdates: String { tr("menu.checkForUpdates", "检查更新…") }
     static var menuAutoCheckUpdates: String { tr("menu.autoCheckUpdates", "自动检查更新") }
+    static var menuLaunchAtLogin: String { tr("menu.launchAtLogin", "开机启动") }
+    static var menuLaunchAtLoginApprovalNeeded: String {
+        tr("menu.launchAtLoginApprovalNeeded", "开机启动（需在系统设置中允许）")
+    }
+    static var launchAtLoginDetail: String {
+        tr("launchAtLogin.detail", "登录 macOS 时自动在后台启动梭影，随时按 ⌘Tab 呼出")
+    }
+    static var launchAtLoginRequiresApproval: String {
+        tr("launchAtLogin.requiresApproval", "需要在「系统设置 › 通用 › 登录项与扩展」中允许梭影开机启动。")
+    }
+    static var launchAtLoginOpenSettings: String { tr("launchAtLogin.openSettings", "打开登录项设置…") }
+    static var launchAtLoginErrorTitle: String { tr("launchAtLogin.errorTitle", "无法更改开机启动设置") }
+    static var launchAtLoginErrorHint: String {
+        tr("launchAtLogin.errorHint", "请确认梭影已放入「应用程序」文件夹，或在系统设置里手动添加。")
+    }
     static var menuQuit: String { tr("menu.quit", "退出梭影") }
     static var menuHotkeyFailed: String { tr("menu.hotkeyFailed", "⚠︎ 快捷键监听未生效（请检查辅助功能权限或重启梭影）") }
 

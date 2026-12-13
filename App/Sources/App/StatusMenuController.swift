@@ -22,6 +22,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private var permissionsItem: NSMenuItem?
     private var todayItem: NSMenuItem?
     private var pauseItem: NSMenuItem?
+    private var launchAtLoginItem: NSMenuItem?
     private var toggleItems: [(NSMenuItem, () -> Bool)] = []
 
     init(
@@ -59,6 +60,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         hotkeyFailedItem?.isHidden = !hotkeysFailed
         todayItem?.title = L10n.menuTodayCount(todayCount())
         pauseItem?.state = Preferences.statsPaused ? .on : .off
+        LaunchAtLogin.shared.refresh()
+        updateLaunchAtLoginItem()
         // 主窗口也能改这些开关：每次打开菜单按偏好重新打勾。
         for (menuItem, isOn) in toggleItems { menuItem.state = isOn() ? .on : .off }
     }
@@ -140,7 +143,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(pause)
     }
 
-    /// 权限与更新。
+    /// 权限、更新与开机启动。
     private func addMaintenanceSection(to menu: NSMenu) {
         let permissions = action(L10n.menuPermissions, #selector(showPermissions))
         permissionsItem = permissions
@@ -149,6 +152,25 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(tracked(L10n.menuAutoCheckUpdates, #selector(toggleAutoCheckUpdates(_:))) {
             Preferences.automaticallyCheckForUpdates
         })
+        let launchAtLogin = action(L10n.menuLaunchAtLogin, #selector(toggleLaunchAtLogin(_:)))
+        launchAtLoginItem = launchAtLogin
+        updateLaunchAtLoginItem()
+        menu.addItem(launchAtLogin)
+    }
+
+    private func updateLaunchAtLoginItem() {
+        guard let launchAtLoginItem else { return }
+        switch LaunchAtLogin.shared.status {
+        case .enabled:
+            launchAtLoginItem.title = L10n.menuLaunchAtLogin
+            launchAtLoginItem.state = .on
+        case .requiresApproval:
+            launchAtLoginItem.title = L10n.menuLaunchAtLoginApprovalNeeded
+            launchAtLoginItem.state = .mixed
+        case .disabled, .unavailable:
+            launchAtLoginItem.title = L10n.menuLaunchAtLogin
+            launchAtLoginItem.state = .off
+        }
     }
 
     private static var versionString: String {
@@ -220,5 +242,46 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     @objc private func toggleAutoCheckUpdates(_ sender: NSMenuItem) {
         Preferences.automaticallyCheckForUpdates.toggle()
         sender.state = Preferences.automaticallyCheckForUpdates ? .on : .off
+    }
+
+    @objc private func toggleLaunchAtLogin(_ sender: NSMenuItem) {
+        let login = LaunchAtLogin.shared
+        login.refresh()
+        switch LaunchAtLoginCoordinator.menuAction(for: login.status) {
+        case .openSystemSettings:
+            login.openSystemSettings()
+        case .setEnabled(let enabled):
+            let outcome = login.setEnabled(enabled)
+            updateLaunchAtLoginItem()
+            switch outcome {
+            case .updated(.requiresApproval):
+                showLaunchAtLoginAlert(
+                    title: L10n.menuLaunchAtLoginApprovalNeeded,
+                    message: L10n.launchAtLoginRequiresApproval,
+                    style: .informational
+                )
+            case .updated:
+                break
+            case .failed(_, let message):
+                showLaunchAtLoginAlert(
+                    title: L10n.launchAtLoginErrorTitle,
+                    message: "\(message)\n\n\(L10n.launchAtLoginErrorHint)",
+                    style: .warning
+                )
+            }
+        }
+    }
+
+    private func showLaunchAtLoginAlert(title: String, message: String, style: NSAlert.Style) {
+        let alert = NSAlert()
+        alert.alertStyle = style
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: L10n.launchAtLoginOpenSettings)
+        alert.addButton(withTitle: L10n.updateOK)
+        NSApp.activate()
+        if alert.runModal() == .alertFirstButtonReturn {
+            LaunchAtLogin.shared.openSystemSettings()
+        }
     }
 }

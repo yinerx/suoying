@@ -44,7 +44,7 @@ macOS 菜单栏小工具：按 `⌘Tab` 呼出多行大缩略图切换器，只�
 
 ## 菜单栏与主窗口
 
-- 菜单分五组：「打开梭影…」（⌘,）与一行「今日切换 N 次」（点它打开切换统计）/ 顶部状态「梭影 <版本> · ⌘Tab 呼出」（热键监听失败时下方仍有告警）/ 行为与统计（三个开关 + 暂停统计）/ 权限与更新 / 退出。每次打开菜单前检查权限，并按偏好重新打勾（主窗口也能改这些开关）。
+- 菜单分五组：「打开梭影…」（⌘,）与一行「今日切换 N 次」（点它打开切换统计）/ 顶部状态「梭影 <版本> · ⌘Tab 呼出」（热键监听失败时下方仍有告警）/ 行为与统计（三个开关 + 暂停统计）/ 权限、更新与开机启动 / 退出。每次打开菜单前检查权限和系统登录项状态，并按偏好重新打勾（主窗口也能改这些开关）。
 - **主窗口**（Arc 式布局）：左侧是高透玻璃侧栏，透出后面的窗口与壁纸，顶部是「本周最常切到」的 App 方块；右侧是独立的圆角内容面板，底色是 App 图标主色的渐变：概览与切换统计用本周排名第一的 App，App 详情用该 App，没有数据时为中性灰；深色模式单独配色，卡片接近不透明保证文字对比度；主色算一次后缓存到 `~/Library/Application Support/Suoying/app-colors.json`，切换时渐变平滑过渡（减少动态效果时直接切换）。
   - 侧栏七项：概览、切换统计（含 App 详情）、外观、切换行为、数据与隐私、权限、更新与关于。
   - 打开窗口时切到 `.regular`（Dock 出现图标、有应用菜单），关窗后切回 `.accessory`；再次启动 App 或点 Dock 图标会打开窗口。首次启动或缺权限时自动打开并定位到「权限」页（替代原来单独的引导窗）。
@@ -109,6 +109,7 @@ Sources/SwitcherCore/    纯逻辑（只依赖 Foundation 与 Swift 标准库）
   UpdateChecker.swift      主源 / 备用 Release API 检查流程与请求头构造
   CodeSignatureVerdict.swift 代码签名比对裁决
   UpdateInstaller.swift    自动替换决策（签名 / Bundle ID / 目录可写）与替换脚本生成
+  LaunchAtLoginPolicy.swift 开机启动状态与菜单动作协调逻辑
 Tests/SwitcherCoreTests/ XCTest 单测
 App/
   Info.plist, Suoying.entitlements
@@ -130,7 +131,7 @@ tools/make-signing-cert.sh         在 Mac 上生成固定签名身份「Suoying
 ## 只用公开 API
 
 没有 `@_silgen_name`、没有 CGS* / SLS* / `_AXUIElementGetWindow` / `_AXUIElementCreateWithRemoteToken` / `GetProcessForPID`，也没有读未公开的 `AXFullScreen` 属性。
-用到的：AX（ApplicationServices）、`CGWindowListCopyWindowInfo`、`CGEvent.tapCreate`、`CGEventSource.flagsState`、ScreenCaptureKit、`NSRunningApplication.activate`、`NSEvent` 监听、`URLSession`、`CryptoKit`（`SHA256`）、`Security.framework`（`SecCodeCopySelf`、`SecStaticCodeCreateWithPath`、`SecCodeCopySigningInformation`、`SecCodeCopyDesignatedRequirement`、`SecStaticCodeCheckValidity`）。
+用到的：AX（ApplicationServices）、`CGWindowListCopyWindowInfo`、`CGEvent.tapCreate`、`CGEventSource.flagsState`、ScreenCaptureKit、`NSRunningApplication.activate`、`NSEvent` 监听、`URLSession`、`CryptoKit`（`SHA256`）、`Security.framework`（`SecCodeCopySelf`、`SecStaticCodeCreateWithPath`、`SecCodeCopySigningInformation`、`SecCodeCopyDesignatedRequirement`、`SecStaticCodeCheckValidity`）、`ServiceManagement`（`SMAppService.mainApp`）。
 
 ## 许可
 

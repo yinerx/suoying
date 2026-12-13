@@ -28,7 +28,9 @@ public enum FullScreenWindows {
         options: FilterOptions
     ) -> [WindowCandidate] {
         guard !options.fullScreenFrames.isEmpty else { return [] }
-        let qualified = qualifiedWindows(servers: servers, apps: apps, matchedWindowIDs: matchedWindowIDs, options: options)
+        let qualified = qualifiedWindows(
+            servers: servers, apps: apps, matchedWindowIDs: matchedWindowIDs, remembered: remembered, options: options
+        )
         var picker = IdentityPicker(remembered: remembered, titled: titledScreens(qualified), knownProbeIDs: knownProbeIDs)
         return qualified.compactMap { entry -> WindowCandidate? in
             let (server, app) = entry
@@ -39,7 +41,8 @@ public enum FullScreenWindows {
 
     /// 按 z 序（前面的在前）筛出没被 AX 配对、符合全屏条件的窗口。
     private static func qualifiedWindows(
-        servers: [ServerWindow], apps: [AppDescriptor], matchedWindowIDs: Set<UInt32>, options: FilterOptions
+        servers: [ServerWindow], apps: [AppDescriptor], matchedWindowIDs: Set<UInt32>,
+        remembered: [UInt32: WindowIdentity], options: FilterOptions
     ) -> [(ServerWindow, AppDescriptor)] {
         let appsByPID = Dictionary(apps.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
         return servers
@@ -47,7 +50,7 @@ public enum FullScreenWindows {
             .compactMap { server -> (ServerWindow, AppDescriptor)? in
                 guard !matchedWindowIDs.contains(server.windowID),
                       let app = appsByPID[server.pid],
-                      qualifies(server, app: app, options: options) else { return nil }
+                      qualifies(server, app: app, isRemembered: remembered[server.windowID] != nil, options: options) else { return nil }
                 return (server, app)
             }
     }
@@ -100,8 +103,16 @@ public enum FullScreenWindows {
         let title: String?
     }
 
-    static func qualifies(_ server: ServerWindow, app: AppDescriptor, options: FilterOptions) -> Bool {
-        guard server.pid != options.ownPID, app.isRegular,
+    static func qualifies(
+        _ server: ServerWindow, app: AppDescriptor, isRemembered: Bool = false, options: FilterOptions
+    ) -> Bool {
+        let appAllowed: Bool
+        switch app.activationPolicy {
+        case .regular: appAllowed = true
+        case .accessory: appAllowed = isRemembered
+        case .prohibited: appAllowed = false
+        }
+        guard server.pid != options.ownPID, appAllowed,
               options.restrictToPID.map({ $0 == server.pid }) ?? true,
               !app.isHidden || options.includeHiddenApps,
               server.layer == 0, server.alpha > 0, !server.isOnScreen,

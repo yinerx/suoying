@@ -95,19 +95,35 @@ public struct AXWindowProbe: Equatable, Sendable {
     }
 }
 
+/// 应用的激活策略（对应 `NSApplication.ActivationPolicy`）。
+public enum AppActivationPolicy: Equatable, Sendable {
+    /// 普通应用（Dock 有图标，如 Safari、Xcode）。
+    case regular
+    /// 附属应用（`LSUIElement` / 菜单栏应用，没有 Dock 图标，但可以打开普通窗口并接收焦点）。
+    case accessory
+    /// 纯后台进程（无法激活、没有交互窗口）。
+    case prohibited
+}
+
 /// 所属应用的信息（来自 NSRunningApplication）。
 public struct AppDescriptor: Equatable, Sendable {
     public let pid: Int32
     public let name: String
     public let bundleID: String?
-    public let isRegular: Bool
+    public let activationPolicy: AppActivationPolicy
     public let isHidden: Bool
 
-    public init(pid: Int32, name: String, bundleID: String?, isRegular: Bool, isHidden: Bool) {
+    public var isRegular: Bool { activationPolicy == .regular }
+    public var canHaveSwitchableWindows: Bool { activationPolicy != .prohibited }
+
+    public init(
+        pid: Int32, name: String, bundleID: String?,
+        activationPolicy: AppActivationPolicy = .regular, isHidden: Bool
+    ) {
         self.pid = pid
         self.name = name
         self.bundleID = bundleID
-        self.isRegular = isRegular
+        self.activationPolicy = activationPolicy
         self.isHidden = isHidden
     }
 }

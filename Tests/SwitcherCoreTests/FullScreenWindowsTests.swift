@@ -71,9 +71,22 @@ final class FullScreenWindowsTests: XCTestCase {
 
     func testAppRulesApply() {
         let own = fullScreen(pid: Fixture.ownPID)
-        let agent = fullScreen(id: 51, pid: 300)
-        let apps = [Fixture.app(pid: Fixture.ownPID), Fixture.app(pid: 300, isRegular: false)]
-        XCTAssertTrue(build(apps: apps, servers: [own, agent]).isEmpty)
+        let prohibited = fullScreen(id: 51, pid: 300)
+        let unrememberedAccessory = fullScreen(id: 52, pid: 301)
+        let rememberedAccessory = fullScreen(id: 53, pid: 302)
+        let apps = [
+            Fixture.app(pid: Fixture.ownPID),
+            Fixture.app(pid: 300, activationPolicy: .prohibited),
+            Fixture.app(pid: 301, name: "LiveWallpaper", activationPolicy: .accessory),
+            Fixture.app(pid: 302, name: "Pelicans", activationPolicy: .accessory),
+        ]
+        let rememberedID = WindowIdentity(pid: 302, token: 9)
+        let list = build(
+            apps: apps,
+            servers: [own, prohibited, unrememberedAccessory, rememberedAccessory],
+            remembered: [53: rememberedID]
+        )
+        XCTAssertEqual(list.map(\.identity), [rememberedID])
         XCTAssertTrue(build(servers: [fullScreen(pid: 999)]).isEmpty, "找不到所属应用")
     }
 

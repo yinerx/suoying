@@ -24,9 +24,47 @@ final class WindowFilterTests: XCTestCase {
         XCTAssertNil(reason(same, options))
     }
 
-    func testNonRegularAppIsExcluded() {
-        let c = Fixture.candidate(app: Fixture.app(isRegular: false))
-        XCTAssertEqual(reason(c), .notRegularApp)
+    func testProhibitedAppIsExcluded() {
+        let c = Fixture.candidate(app: Fixture.app(activationPolicy: .prohibited))
+        XCTAssertEqual(reason(c), .prohibitedApp)
+    }
+
+    func testAccessoryAppWithNormalWindowIsKept() {
+        let pelicans = Fixture.app(pid: 300, name: "Pelicans", activationPolicy: .accessory)
+        let normal = Fixture.candidate(
+            probe: Fixture.probe(pid: 300, title: "Pelicans"),
+            app: pelicans,
+            server: Fixture.server(id: 4295, pid: 300, layer: 0, onScreen: true)
+        )
+        XCTAssertNil(reason(normal))
+
+        let popover = Fixture.candidate(
+            probe: Fixture.probe(pid: 300, title: "Menu"),
+            app: pelicans,
+            server: Fixture.server(id: 4259, pid: 300, layer: 101, onScreen: true)
+        )
+        XCTAssertEqual(reason(popover), .nonZeroLayer)
+    }
+
+    func testEnumerationPolicySelectsRegularAndWindowedAccessoryApps() {
+        let apps = [
+            Fixture.app(pid: Fixture.ownPID, name: "Suoying", activationPolicy: .regular),
+            Fixture.app(pid: 100, name: "Cage", activationPolicy: .regular),
+            Fixture.app(pid: 200, name: "Pelicans", activationPolicy: .accessory),
+            Fixture.app(pid: 201, name: "StatusOnly", activationPolicy: .accessory),
+            Fixture.app(pid: 202, name: "TinyAccessory", activationPolicy: .accessory),
+            Fixture.app(pid: 203, name: "HiddenAccessory", activationPolicy: .accessory),
+            Fixture.app(pid: 300, name: "Helper", activationPolicy: .prohibited),
+        ]
+        let servers = [
+            Fixture.server(id: 1, pid: 200, layer: 0, bounds: Fixture.defaultFrame, onScreen: true, alpha: 1),
+            Fixture.server(id: 2, pid: 201, layer: 101, bounds: Fixture.defaultFrame, onScreen: true, alpha: 1),
+            Fixture.server(id: 3, pid: 202, layer: 0, bounds: WinRect(x: 0, y: 0, width: 1, height: 1), onScreen: true, alpha: 1),
+            Fixture.server(id: 4, pid: 203, layer: 0, bounds: Fixture.defaultFrame, onScreen: true, alpha: 0),
+            Fixture.server(id: 5, pid: 300, layer: 0, bounds: Fixture.defaultFrame, onScreen: true, alpha: 1),
+        ]
+        let targets = WindowEnumerationPolicy.targetPIDs(apps: apps, servers: servers, ownPID: Fixture.ownPID)
+        XCTAssertEqual(targets, [100, 200])
     }
 
     func testNonWindowRoleIsExcluded() {

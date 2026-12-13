@@ -23,6 +23,7 @@ final class WindowStore {
     /// 窗口进了别的 Space（全屏）后 AX 看不到它，靠这两份接上 MRU 和聚焦。
     private var memory = WindowIdentityMemory()
     private var rememberedElements: [WindowIdentity: AXUIElement] = [:]
+    private var observedPIDs = Set<pid_t>()
     private var refreshScheduled = false
     /// 只在 `axThread` 上读写：每个 App 上一次的焦点窗口（判断它是否已关闭或最小化）。
     private var lastFocusedElement: [pid_t: AXUIElement] = [:]
@@ -60,11 +61,12 @@ final class WindowStore {
             let fresh = WindowEnumerator.enumerate(apps: apps, ownPID: ownPID)
             let list: [WindowCandidate] = queue.sync {
                 raw = fresh
+                observedPIDs = Set(fresh.observedPIDs)
                 remember(fresh)
                 pruneMRU(alivePIDs: Set(apps.map(\.pid)))
                 return build(apps: apps, options: options)
             }
-            syncObservers(pids: apps.filter { $0.isRegular && $0.pid != ownPID }.map(\.pid))
+            syncObservers(pids: fresh.observedPIDs)
             DispatchQueue.main.async { completion(list) }
         }
     }
@@ -163,8 +165,15 @@ final class WindowStore {
         center.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] note in
-            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            self?.recordFocusedWindow(of: app.processIdentifier)
+            guard let self,
+                  let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            let pid = app.processIdentifier
+            self.recordFocusedWindow(of: pid)
+            // 菜单栏应用（.accessory）刚打开第一扇窗口时此前不在观察集合里，立刻排一次刷新以进入缓存。
+            if pid != self.ownPID {
+                let isObserved = self.queue.sync { self.observedPIDs.contains(pid) }
+                if !isObserved { self.scheduleBackgroundRefresh() }
+            }
         }
         let changes: [Notification.Name] = [
             NSWorkspace.didLaunchApplicationNotification,

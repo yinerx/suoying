@@ -26,7 +26,7 @@ public struct FilterOptions: Equatable, Sendable {
 public enum ExclusionReason: String, Equatable, Sendable {
     case ownApp
     case otherApp
-    case notRegularApp
+    case prohibitedApp
     case notAWindow
     case unsupportedSubrole
     case noGeometry
@@ -50,7 +50,7 @@ public enum WindowFilter {
 
     /// 按顺序检查，返回第一条命中的排除原因。顺序有意义：先排除最确定的情况。
     static var rules: [Rule] { [
-        ownApp, otherApp, notRegular, notAWindow, unsupportedSubrole,
+        ownApp, otherApp, prohibitedApp, notAWindow, unsupportedSubrole,
         geometry, ghost, layer, transparent, hidden, minimized, otherSpace
     ] }
 
@@ -80,8 +80,8 @@ public enum WindowFilter {
         return c.pid == only ? nil : .otherApp
     }
 
-    static func notRegular(_ c: WindowCandidate, _ o: FilterOptions) -> ExclusionReason? {
-        c.app.isRegular ? nil : .notRegularApp
+    static func prohibitedApp(_ c: WindowCandidate, _ o: FilterOptions) -> ExclusionReason? {
+        c.app.canHaveSwitchableWindows ? nil : .prohibitedApp
     }
 
     static func notAWindow(_ c: WindowCandidate, _ o: FilterOptions) -> ExclusionReason? {
@@ -127,5 +127,30 @@ public enum WindowFilter {
     static func otherSpace(_ c: WindowCandidate, _ o: FilterOptions) -> ExclusionReason? {
         guard !c.isMinimized, !c.app.isHidden, let server = c.server, !server.isOnScreen else { return nil }
         return FullScreenWindows.isFullScreenSized(server.bounds, frames: o.fullScreenFrames) ? nil : .otherSpace
+    }
+}
+
+/// 决定要对哪些进程发 AX 窗口枚举和订阅 AXObserver。
+/// 系统中常驻大量 `.accessory` 菜单栏 / XPC 辅助进程，没有普通层窗口的不必做跨进程 AX IPC。
+public enum WindowEnumerationPolicy {
+    public static func targetPIDs(
+        apps: [AppDescriptor], servers: [ServerWindow], ownPID: Int32
+    ) -> [Int32] {
+        let normalWindowPIDs = Set(servers.compactMap { server -> Int32? in
+            guard server.layer == 0, server.alpha > 0,
+                  min(server.bounds.width, server.bounds.height) >= WindowFilter.minimumSide else { return nil }
+            return server.pid
+        })
+        return apps.compactMap { app in
+            guard app.pid != ownPID else { return nil }
+            switch app.activationPolicy {
+            case .regular:
+                return app.pid
+            case .accessory:
+                return normalWindowPIDs.contains(app.pid) ? app.pid : nil
+            case .prohibited:
+                return nil
+            }
+        }
     }
 }

@@ -9,6 +9,7 @@ struct EnumerationResult {
     var probes: [AXWindowProbe] = []
     var servers: [ServerWindow] = []
     var elements: [WindowIdentity: AXUIElement] = [:]
+    var observedPIDs: [pid_t] = []
 }
 
 /// 枚举当前 Space 的窗口。全部公开 API：
@@ -22,11 +23,18 @@ enum WindowEnumerator {
     }
 
     static func descriptor(_ app: NSRunningApplication) -> AppDescriptor {
-        AppDescriptor(
+        let policy: AppActivationPolicy
+        switch app.activationPolicy {
+        case .regular: policy = .regular
+        case .accessory: policy = .accessory
+        case .prohibited: policy = .prohibited
+        @unknown default: policy = .prohibited
+        }
+        return AppDescriptor(
             pid: app.processIdentifier,
             name: app.localizedName ?? app.bundleIdentifier ?? "?",
             bundleID: app.bundleIdentifier,
-            isRegular: app.activationPolicy == .regular,
+            activationPolicy: policy,
             isHidden: app.isHidden
         )
     }
@@ -56,24 +64,27 @@ enum WindowEnumerator {
         return frames
     }
 
-    /// 后台线程调用。对每个普通 app 并发读 AX，单个 app 卡住最多拖 `AXClient.messagingTimeout`。
+    /// 后台线程调用。先取一次 CGWindowList，筛出所有 `.regular` 应用与带普通层窗口的 `.accessory` 应用，
+    /// 再并发读 AX，单个 app 卡住最多拖 `AXClient.messagingTimeout`。
     static func enumerate(apps: [AppDescriptor], ownPID: pid_t) -> EnumerationResult {
-        let targets = apps.filter { $0.isRegular && $0.pid != ownPID }
-        var perApp = [[(AXWindowProbe, AXUIElement)]](repeating: [], count: targets.count)
+        let servers = serverWindows()
+        let targetPIDs = WindowEnumerationPolicy.targetPIDs(apps: apps, servers: servers, ownPID: ownPID)
+        var perApp = [[(AXWindowProbe, AXUIElement)]](repeating: [], count: targetPIDs.count)
         let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: targets.count) { index in
-            let windows = axWindows(pid: targets[index].pid)
+        DispatchQueue.concurrentPerform(iterations: targetPIDs.count) { index in
+            let windows = axWindows(pid: targetPIDs[index])
             lock.lock()
             perApp[index] = windows
             lock.unlock()
         }
-        return assemble(apps: apps, perApp: perApp.flatMap { $0 })
+        return assemble(apps: apps, servers: servers, observedPIDs: targetPIDs, perApp: perApp.flatMap { $0 })
     }
 
     private static func assemble(
-        apps: [AppDescriptor], perApp: [(AXWindowProbe, AXUIElement)]
+        apps: [AppDescriptor], servers: [ServerWindow], observedPIDs: [pid_t],
+        perApp: [(AXWindowProbe, AXUIElement)]
     ) -> EnumerationResult {
-        var result = EnumerationResult(apps: apps, servers: serverWindows())
+        var result = EnumerationResult(apps: apps, servers: servers, observedPIDs: observedPIDs)
         for (probe, element) in perApp {
             result.probes.append(probe)
             result.elements[probe.identity] = element

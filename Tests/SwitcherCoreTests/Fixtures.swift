@@ -6,9 +6,13 @@ enum Fixture {
     static let defaultFrame = WinRect(x: 100, y: 100, width: 800, height: 600)
 
     static func app(
-        pid: Int32 = 100, name: String = "Notes", isRegular: Bool = true, isHidden: Bool = false
+        pid: Int32 = 100, name: String = "Notes",
+        activationPolicy: AppActivationPolicy = .regular, isHidden: Bool = false
     ) -> AppDescriptor {
-        AppDescriptor(pid: pid, name: name, bundleID: "test.\(name)", isRegular: isRegular, isHidden: isHidden)
+        AppDescriptor(
+            pid: pid, name: name, bundleID: "test.\(name)",
+            activationPolicy: activationPolicy, isHidden: isHidden
+        )
     }
 
     static func probe(

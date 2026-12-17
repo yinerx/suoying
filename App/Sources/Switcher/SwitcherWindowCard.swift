@@ -2,8 +2,7 @@ import AppKit
 import SwiftUI
 import SwitcherCore
 
-/// 大缩略图极简卡片：缩略图 138pt 高 + 单行窗口标题。
-/// 应用名不在卡片上重复：由缩略图内左下角的图标角标与顶部朱批聚焦栏呈现。
+/// 大缩略图卡片：缩略图 138pt 高 + 应用名 + 次级窗口标题（无独立标题时只显示应用名）。
 struct WindowCard: View {
     let item: SwitcherViewModel.Item
     let thumbnail: NSImage?
@@ -22,7 +21,7 @@ struct WindowCard: View {
                 appearance: appearance,
                 palette: palette
             )
-            title
+            labels
                 .padding(.top, SwitcherMetrics.titleGap)
         }
         .frame(width: SwitcherMetrics.cardWidth, height: SwitcherMetrics.cardHeight, alignment: .top)
@@ -38,18 +37,29 @@ struct WindowCard: View {
         .accessibilityAction(.default, onClick)
     }
 
-    private var title: some View {
-        Text(item.title)
-            .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-            .foregroundStyle(isSelected ? palette.selectedTitle : palette.unselectedTitle)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .padding(.horizontal, 4)
-            .frame(width: SwitcherMetrics.cardWidth, height: SwitcherMetrics.titleHeight)
+    private var labels: some View {
+        VStack(spacing: SwitcherMetrics.subtitleGap) {
+            Text(item.appName)
+                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? palette.selectedTitle : palette.unselectedTitle)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.horizontal, 4)
+                .frame(width: SwitcherMetrics.cardWidth, height: SwitcherMetrics.titleHeight)
+            if let windowTitle = item.windowTitle {
+                Text(windowTitle)
+                    .font(.system(size: 10.5, weight: .regular))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, 4)
+                    .frame(width: SwitcherMetrics.cardWidth, height: SwitcherMetrics.subtitleHeight)
+            }
+        }
     }
 
     private var accessibilityText: String {
-        let parts = [item.title, item.appName, item.isMinimized ? L10n.switcherMinimized : nil]
+        let parts = [item.appName, item.windowTitle, item.isMinimized ? L10n.switcherMinimized : nil]
         return parts.compactMap { $0 }.joined(separator: ", ")
     }
 

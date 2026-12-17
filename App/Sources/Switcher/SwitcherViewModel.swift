@@ -7,8 +7,8 @@ import SwitcherCore
 final class SwitcherViewModel: ObservableObject {
     struct Item: Identifiable, Equatable {
         let id: WindowIdentity
-        let title: String
         let appName: String
+        let windowTitle: String?
         let icon: NSImage?
         let windowID: UInt32?
         let isMinimized: Bool
@@ -104,8 +104,8 @@ final class SwitcherViewModel: ObservableObject {
     private func item(_ candidate: WindowCandidate) -> Item {
         Item(
             id: candidate.identity,
-            title: candidate.displayTitle,
             appName: candidate.app.name,
+            windowTitle: candidate.secondaryTitle,
             icon: icon(for: candidate.pid),
             windowID: candidate.server?.windowID,
             isMinimized: candidate.isMinimized

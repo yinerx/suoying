@@ -3,20 +3,24 @@
 /// App 侧 `SwitcherMetrics` 的卡片 / 聚焦栏 / 提示条尺寸全部从这里读，
 /// `PanelGeometry` 的窗口尺寸也从这里取 `metrics`，保证视图与窗口计算严格对齐，并能单测。
 public enum PanelDimensions {
-    // MARK: 卡片：大缩略图 + 单行标题
+    // MARK: 卡片：大缩略图 + 应用名 + 次级窗口标题
 
     public static let cardWidth = 216.0
     public static let thumbHeight = 138.0
-    /// 缩略图与标题的间距。
+    /// 缩略图与应用名的间距。
     public static let titleGap = 8.0
-    /// 单行 12pt 标题的行高。
+    /// 单行 12pt 应用名的行高。
     public static let titleHeight = 18.0
+    /// 应用名与次级窗口标题的间距。
+    public static let subtitleGap = 1.0
+    /// 单行 10.5pt 窗口标题的行高。
+    public static let subtitleHeight = 15.0
     /// 底部余量。
     public static let cardSlack = 4.0
 
-    /// 138 + 8 + 18 + 4 = 168。
+    /// 138 + 8 + 18 + 1 + 15 + 4 = 184。
     public static var cardHeight: Double {
-        thumbHeight + titleGap + titleHeight + cardSlack
+        thumbHeight + titleGap + titleHeight + subtitleGap + subtitleHeight + cardSlack
     }
 
     // MARK: 网格

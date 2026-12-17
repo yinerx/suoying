@@ -3,8 +3,7 @@ import SwitcherCore
 
 /// 顶部「朱批聚焦栏」：贴合托盘顶部的全宽编辑栏，不套外层玻璃胶囊。
 ///
-/// 左：当前窗口的应用图标；右：完整标题（已收起时附小标）+「应用名 · 模式说明」（同应用模式只显示应用名）。
-/// 卡片上不再重复写应用名，由这里完整呈现。
+/// 左：当前窗口的应用图标；右：应用名（已收起时附小标）+「窗口标题 · 模式说明」（同应用模式不附带模式说明）。
 struct SpotlightBarView: View {
     let item: SwitcherViewModel.Item
     let scope: SwitcherScope
@@ -41,7 +40,7 @@ struct SpotlightBarView: View {
 
     private var titleLine: some View {
         HStack(spacing: 6) {
-            Text(item.title)
+            Text(item.appName)
                 .font(.system(size: 13.5, weight: .semibold))
                 .foregroundStyle(palette.primaryText)
                 .lineLimit(1)
@@ -52,22 +51,30 @@ struct SpotlightBarView: View {
         }
     }
 
+    @ViewBuilder
     private var detailLine: some View {
-        HStack(spacing: 4) {
-            Text(item.appName)
-                .foregroundStyle(palette.secondaryText)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            if scope.showsScopeLabel {
-                Text(verbatim: "·")
-                    .foregroundStyle(palette.secondaryText)
-                Text(L10n.switcherScopeAll)
-                    .foregroundStyle(palette.secondaryText)
-                    .lineLimit(1)
-                    .fixedSize()
+        if item.windowTitle != nil || scope.showsScopeLabel {
+            HStack(spacing: 4) {
+                if let windowTitle = item.windowTitle {
+                    Text(windowTitle)
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                if scope.showsScopeLabel {
+                    if item.windowTitle != nil {
+                        Text(verbatim: "·")
+                            .foregroundStyle(palette.secondaryText)
+                            .fixedSize()
+                    }
+                    Text(L10n.switcherScopeAll)
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
+            .font(.system(size: 11))
         }
-        .font(.system(size: 11))
     }
 }
 

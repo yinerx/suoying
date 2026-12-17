@@ -154,4 +154,41 @@ final class WindowFilterTests: XCTestCase {
         let fromServer = Fixture.candidate(probe: Fixture.probe(title: nil), server: Fixture.server(title: "CG"))
         XCTAssertEqual(fromServer.displayTitle, "CG")
     }
+
+    func testSecondaryTitleOmitsEmptyAndAppNameDuplicates() {
+        let distinct = Fixture.candidate(
+            probe: Fixture.probe(title: "General"),
+            app: Fixture.app(name: "Alcove"),
+            server: nil
+        )
+        XCTAssertEqual(distinct.secondaryTitle, "General")
+
+        let sameAsApp = Fixture.candidate(
+            probe: Fixture.probe(title: "Alcove"),
+            app: Fixture.app(name: "Alcove"),
+            server: Fixture.server(title: "Other")
+        )
+        XCTAssertNil(sameAsApp.secondaryTitle)
+
+        let trimmed = Fixture.candidate(
+            probe: Fixture.probe(title: "  General  "),
+            app: Fixture.app(name: "Alcove"),
+            server: nil
+        )
+        XCTAssertEqual(trimmed.secondaryTitle, "General")
+
+        let blankFallsBackToServer = Fixture.candidate(
+            probe: Fixture.probe(title: "   "),
+            app: Fixture.app(name: "Safari"),
+            server: Fixture.server(title: "Docs")
+        )
+        XCTAssertEqual(blankFallsBackToServer.secondaryTitle, "Docs")
+
+        let empty = Fixture.candidate(
+            probe: Fixture.probe(title: ""),
+            app: Fixture.app(name: "Safari"),
+            server: nil
+        )
+        XCTAssertNil(empty.secondaryTitle)
+    }
 }

@@ -5,6 +5,6 @@ public enum SwitcherScope: Equatable, Sendable {
     /// `` ⌘` ``：只列前台应用的窗口。
     case frontApp
 
-    /// 聚焦栏第二行是否在应用名后附带模式说明；同应用模式只显示应用名。
+    /// 聚焦栏第二行是否在窗口标题后附带模式说明；同应用模式不附带模式说明。
     public var showsScopeLabel: Bool { self == .allApps }
 }

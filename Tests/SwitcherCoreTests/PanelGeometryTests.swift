@@ -163,8 +163,8 @@ final class PanelGeometryTests: XCTestCase {
     // MARK: 方案 C「画卷朱批」实际尺寸（App 侧 SwitcherMetrics 与窗口计算共用 PanelDimensions）
 
     func testSchemeCCardHeightIsSumOfItsParts() {
-        // 缩略图 138 + 8 + 单行标题 18 + 余量 4
-        XCTAssertEqual(PanelDimensions.cardHeight, 168)
+        // 缩略图 138 + 8 + 应用名 18 + 间距 1 + 窗口标题 15 + 余量 4
+        XCTAssertEqual(PanelDimensions.cardHeight, 184)
         XCTAssertEqual(PanelDimensions.cardWidth, 216)
         XCTAssertEqual(PanelDimensions.thumbHeight, 138)
     }
@@ -189,7 +189,7 @@ final class PanelGeometryTests: XCTestCase {
         let layout = PanelGeometry.layout(
             itemCount: 9, availableWidth: 1440, availableHeight: 875, metrics: PanelDimensions.metrics
         )
-        let gridHeight = 2 * 168.0 + 18.0 + 20.0
+        let gridHeight = 2 * 184.0 + 18.0 + 20.0
         XCTAssertEqual(layout.columns, 5)
         XCTAssertEqual(layout.rowCount, 2)
         XCTAssertEqual(layout.contentSize.width, 5 * 216.0 + 4 * 18.0 + 52.0)

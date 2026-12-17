@@ -149,4 +149,30 @@ public struct WindowCandidate: Equatable, Sendable {
     public var displayTitle: String {
         [probe.title, server?.title].compactMap { $0 }.first { !$0.isEmpty } ?? app.name
     }
+
+    /// 窗口自身的标题（放在次要位置显示）；无标题、纯空白或与应用名相同时返回 `nil`，避免重复应用名。
+    public var secondaryTitle: String? {
+        let appName = app.name.trimmingEdgeWhitespace()
+        for raw in [probe.title, server?.title] {
+            guard let raw else { continue }
+            let trimmed = raw.trimmingEdgeWhitespace()
+            if !trimmed.isEmpty {
+                return trimmed == appName ? nil : trimmed
+            }
+        }
+        return nil
+    }
+}
+
+private extension String {
+    func trimmingEdgeWhitespace() -> String {
+        let start = drop(while: \.isWhitespace)
+        var end = start.endIndex
+        while end > start.startIndex {
+            let prev = start.index(before: end)
+            if !start[prev].isWhitespace { break }
+            end = prev
+        }
+        return String(start[..<end])
+    }
 }

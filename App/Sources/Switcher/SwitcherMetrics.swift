@@ -9,6 +9,8 @@ enum SwitcherMetrics {
     static let thumbHeight = CGFloat(PanelDimensions.thumbHeight)
     static let titleGap = CGFloat(PanelDimensions.titleGap)
     static let titleHeight = CGFloat(PanelDimensions.titleHeight)
+    static let subtitleGap = CGFloat(PanelDimensions.subtitleGap)
+    static let subtitleHeight = CGFloat(PanelDimensions.subtitleHeight)
     static let cardHeight = CGFloat(PanelDimensions.cardHeight)
 
     // MARK: 网格
